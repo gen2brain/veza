@@ -265,6 +265,16 @@ func showSettings() {
 	commonMacros := iup.Text().SetAttributes("MULTILINE=YES, VISIBLECOLUMNS=36, VISIBLELINES=5, EXPAND=YES, FONTFACE=Monospace")
 	commonMacros.SetAttribute("VALUE", settings.Macros)
 
+	openScripts := button("Open", func() {
+		if err := os.MkdirAll(scriptsDir, 0o700); err != nil {
+			iup.MessageError(iup.GetHandle("dlg"), err.Error())
+
+			return
+		}
+
+		iup.Help(scriptsDir)
+	}).SetAttribute("TIP", "Show the folder in the file manager; init.lua in it is run at start for hooks and menu actions")
+
 	unsafeScripts := toggle(settings.ScriptsUnsafe)
 	unsafeScripts.SetAttribute("TIP", "Off, a script can only talk to its session. On, it also gets Lua's io and os libraries: only for scripts you trust.")
 
@@ -316,7 +326,7 @@ func showSettings() {
 			iup.Label("Common macros"),
 			commonMacros,
 			hint("Offered in the menu of every session tab. One per line: name => text to type."),
-			frame("Lua scripts", "Folder", iup.Label(scriptsDir), "May run commands and use files", unsafeScripts),
+			frame("Lua scripts", "Folder", iup.Hbox(iup.Label(scriptsDir), openScripts).SetAttributes("NGAP=8, ALIGNMENT=ACENTER"), "May run commands and use files", unsafeScripts),
 		).SetAttributes("GAP=8")},
 		{"Variables", "Values shared by every connection.", iup.Vbox(
 			globals,
