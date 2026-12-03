@@ -118,15 +118,13 @@ func openShell(title, command string) {
 		return iup.DEFAULT
 	}))
 
-	start := func() {
-		if command == "" {
-			term.SetAttribute("EXEC", nil)
-		} else {
-			term.SetAttribute("EXEC", command)
-		}
+	if command == "" {
+		term.SetAttribute("EXEC", nil)
+	} else {
+		term.SetAttribute("EXEC", command)
+	}
 
-		paint(term, settings.Scheme)
-
+	report := func() {
 		if err := iup.GetAttribute(term, "PTYERROR"); err != "" {
 			term.SetAttribute("WRITE", "\033[31m"+err+"\033[0m\r\n")
 		}
@@ -134,7 +132,7 @@ func openShell(title, command string) {
 
 	if iup.GetAttribute(iup.GetHandle("tabs"), "WID") == "" {
 		term.SetCallback("MAP_CB", iup.MapFunc(func(iup.Ihandle) int {
-			start()
+			report()
 
 			return iup.DEFAULT
 		}))
@@ -142,8 +140,8 @@ func openShell(title, command string) {
 
 	addSession(s)
 
-	if iup.GetAttribute(term, "PTYPID") == "-1" && iup.GetAttribute(term, "WID") != "" {
-		start()
+	if iup.GetAttribute(term, "WID") != "" {
+		report()
 	}
 }
 
@@ -159,8 +157,23 @@ func addSession(s *session) {
 		iup.Refresh(iup.GetDialog(tabs))
 	}
 
-	if iup.GetClassName(s.view) == "terminal" && iup.GetAttribute(s.view, "WID") != "" {
-		paint(s.view, settings.Scheme)
+	if iup.GetClassName(s.view) == "terminal" {
+		s.view.SetCallback("RIGHTCLICK_CB", iup.TerminalRightClickFunc(func(term iup.Ihandle, _, _ int) int {
+			entries := []iup.Ihandle{
+				item("Copy", func() { term.SetAttribute("CLIPBOARD", "COPY") }),
+				item("Paste", func() { term.SetAttribute("CLIPBOARD", "PASTE") }),
+				item("Select all", func() { term.SetAttribute("SELECTION", "ALL") }),
+				iup.Separator(),
+			}
+
+			if iup.GetAttribute(term, "SELECTEDTEXT") == "" {
+				entries[0].SetAttribute("ACTIVE", "NO")
+			}
+
+			popup(append(entries, sessionEntries(s)...))
+
+			return iup.DEFAULT
+		}))
 	}
 
 	iup.SetAttributeId(tabs, "TABTITLE", pos, tabTitle(s))
@@ -318,8 +331,18 @@ func tabMenu(_ iup.Ihandle, pos int) int {
 		return iup.DEFAULT
 	}
 
-	s := sessions[pos]
+	popup(sessionEntries(sessions[pos]))
 
+	return iup.DEFAULT
+}
+
+func popup(entries []iup.Ihandle) {
+	menu := iup.Menu(entries...)
+	iup.Popup(menu, iup.MOUSEPOS, iup.MOUSEPOS)
+	iup.Destroy(menu)
+}
+
+func sessionEntries(s *session) []iup.Ihandle {
 	var entries []iup.Ihandle
 
 	if s.typeIn != nil {
@@ -396,9 +419,5 @@ func tabMenu(_ iup.Ihandle, pos int) int {
 		}
 	}), item("Details", func() { showDetails(s) }), item("Close", func() { closeSession(s) }))
 
-	menu := iup.Menu(entries...)
-	iup.Popup(menu, iup.MOUSEPOS, iup.MOUSEPOS)
-	iup.Destroy(menu)
-
-	return iup.DEFAULT
+	return entries
 }

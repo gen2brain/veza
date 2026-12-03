@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
 	"github.com/gen2brain/iup-go/iup"
 
@@ -23,6 +25,7 @@ import (
 
 const (
 	pendingLimit = 4 << 20
+	writeLimit   = 256 << 10
 	inputQueue   = 256
 )
 
@@ -416,8 +419,13 @@ func (t *streamTab) output(data []byte) {
 func (t *streamTab) flush() {
 	t.mu.Lock()
 	data := t.pending
-	t.pending = nil
-	t.scheduled = false
+	if len(data) > writeLimit {
+		data = data[:writeLimit]
+	}
+
+	t.pending = t.pending[len(data):]
+	t.scheduled = len(t.pending) > 0
+	more := t.scheduled
 	closed := t.closed
 	log := t.log
 	t.room.Broadcast()
@@ -427,11 +435,21 @@ func (t *streamTab) flush() {
 		log.Sync()
 	}
 
-	if closed || len(data) == 0 {
+	if closed {
 		return
 	}
 
-	t.term.SetAttribute("WRITE", string(bytes.ReplaceAll(data, []byte{0}, nil)))
+	if more {
+		onMain(t.flush)
+	}
+
+	if len(data) == 0 {
+		return
+	}
+
+	t.term.SetAttribute("WRITEDATASIZE", len(data))
+	t.term.SetAttribute("WRITEDATA", uintptr(unsafe.Pointer(&data[0])))
+	runtime.KeepAlive(data)
 }
 
 func (t *streamTab) stop() {
