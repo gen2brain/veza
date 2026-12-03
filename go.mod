@@ -8,7 +8,7 @@ require (
 	github.com/gen2brain/jpegn v0.7.2
 	github.com/gen2brain/pngn v0.1.3
 	github.com/gen2brain/rdp v0.0.0
-	github.com/gen2brain/rfb v0.0.0
+	github.com/gen2brain/rfb v0.1.0
 	github.com/gen2brain/secret v0.1.0
 	github.com/pkg/sftp v1.13.13
 	github.com/tobischo/gokeepasslib/v3 v3.7.1
@@ -36,7 +36,4 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 )
 
-replace (
-	github.com/gen2brain/rdp => ../rdp
-	github.com/gen2brain/rfb => ../rfb
-)
+replace github.com/gen2brain/rdp => ../rdp
