@@ -25,12 +25,18 @@ var defaultKeys = []string{"id_ed25519", "id_ecdsa", "id_rsa"}
 type sshStream struct {
 	*sshconn.Shell
 
-	clients []*sshconn.Client
-	stop    context.CancelFunc
+	clients  []*sshconn.Client
+	forwards []*sshconn.Forwarding
+	stop     context.CancelFunc
 }
 
 func (s *sshStream) Close() error {
 	s.stop()
+
+	for _, f := range s.forwards {
+		f.Close()
+	}
+
 	s.Shell.Close()
 
 	return closeClients(s.clients)
@@ -210,7 +216,7 @@ func openSSH(n *store.Node) {
 			go c.Keepalive(alive, keepalive)
 		}
 
-		return &sshStream{Shell: shell, clients: clients, stop: stop}, nil
+		return &sshStream{Shell: shell, clients: clients, forwards: startForwards(ctx, t, last, n.Forwards), stop: stop}, nil
 	})
 }
 
@@ -252,4 +258,35 @@ func crlf(text string) string {
 	}
 
 	return string(out)
+}
+
+func startForwards(ctx context.Context, t *streamTab, c *sshconn.Client, list []store.Forward) []*sshconn.Forwarding {
+	var out []*sshconn.Forwarding
+
+	for _, f := range list {
+		var (
+			running *sshconn.Forwarding
+			err     error
+		)
+
+		switch f.Kind {
+		case store.Local:
+			running, err = c.Local(ctx, f.Listen, f.Target)
+		case store.Remote:
+			running, err = c.Remote(f.Listen, f.Target)
+		case store.Dynamic:
+			running, err = c.Dynamic(ctx, f.Listen)
+		}
+
+		if err != nil {
+			t.print(fmt.Sprintf("\033[31mForward %s failed: %v\033[0m\r\n", f, err))
+
+			continue
+		}
+
+		t.print(fmt.Sprintf("\033[2mForward %s is listening on %s\033[0m\r\n", f, running.Addr()))
+		out = append(out, running)
+	}
+
+	return out
 }

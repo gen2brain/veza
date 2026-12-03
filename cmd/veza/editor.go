@@ -115,6 +115,15 @@ func editNode(n, parent *store.Node) bool {
 
 	legacy := choice(n.Legacy, "Inherited ("+inherited.Legacy+")", store.On, "Offer old algorithms", store.Off, "Modern algorithms only")
 
+	var lines []string
+	for _, f := range n.Forwards {
+		lines = append(lines, f.String())
+	}
+
+	forwards := iup.Text().SetAttributes("MULTILINE=YES, VISIBLECOLUMNS=24, VISIBLELINES=3, EXPAND=HORIZONTAL")
+	forwards.SetAttribute("VALUE", strings.Join(lines, "\n"))
+	forwards.SetAttribute("TIP", "One per line, as for ssh:\nL 8080:host:80\nR 2222:localhost:22\nD 1080")
+
 	pairs := []any{"Name", name, "Protocol", protocol}
 	if !group {
 		pairs = append(pairs, "Host", host)
@@ -123,6 +132,10 @@ func editNode(n, parent *store.Node) bool {
 	pairs = append(pairs, "Port", port, "User", user,
 		"Private key", iup.Hbox(key, browse).SetAttributes("NGAP=4, ALIGNMENT=ACENTER"),
 		"Agent", agent.list, "Password", mode.list, "", password, "Jump host", jump, "Old devices", legacy.list)
+
+	if !group {
+		pairs = append(pairs, "Forwards", forwards)
+	}
 
 	accepted := false
 
@@ -146,6 +159,13 @@ func editNode(n, parent *store.Node) bool {
 	ok.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int {
 		if strings.TrimSpace(iup.GetAttribute(name, "VALUE")) == "" {
 			iup.SetFocus(name)
+
+			return iup.DEFAULT
+		}
+
+		if _, err := store.ParseForwards(iup.GetAttribute(forwards, "VALUE")); err != nil {
+			iup.MessageError(iup.GetDialog(name), "A forward is written as L 8080:host:80, R 2222:localhost:22 or D 1080, one per line.")
+			iup.SetFocus(forwards)
 
 			return iup.DEFAULT
 		}
@@ -175,6 +195,10 @@ func editNode(n, parent *store.Node) bool {
 		n.Key = strings.TrimSpace(iup.GetAttribute(key, "VALUE"))
 		n.Agent = agent.value()
 		n.Legacy = legacy.value()
+
+		if !group {
+			n.Forwards, _ = store.ParseForwards(iup.GetAttribute(forwards, "VALUE"))
+		}
 
 		if v := jump.GetInt("VALUE"); v >= 1 && v <= len(jumpIDs) {
 			n.Jump = jumpIDs[v-1]

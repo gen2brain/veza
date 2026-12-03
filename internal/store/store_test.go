@@ -217,3 +217,56 @@ func TestAuthAndJumps(t *testing.T) {
 		t.Errorf("walked %d nodes", count)
 	}
 }
+
+func TestForwards(t *testing.T) {
+	for text, want := range map[string]Forward{
+		"L 8080:intranet:80":         {Local, "127.0.0.1:8080", "intranet:80"},
+		"-L8080:intranet:80":         {Local, "127.0.0.1:8080", "intranet:80"},
+		"l 0.0.0.0:8080:intranet:80": {Local, "0.0.0.0:8080", "intranet:80"},
+		"L *:8080:intranet:80":       {Local, "0.0.0.0:8080", "intranet:80"},
+		"L :8080:intranet:80":        {Local, "0.0.0.0:8080", "intranet:80"},
+		"R 2222:localhost:22":        {Remote, "127.0.0.1:2222", "localhost:22"},
+		"D 1080":                     {Dynamic, "127.0.0.1:1080", ""},
+		"-D [::1]:1080":              {Dynamic, "[::1]:1080", ""},
+		"L [::1]:8080:[fe80::1]:80":  {Local, "[::1]:8080", "[fe80::1]:80"},
+	} {
+		got, err := ParseForward(text)
+		if err != nil || got != want {
+			t.Errorf("%q: %+v, %v", text, got, err)
+
+			continue
+		}
+
+		again, err := ParseForward(got.String())
+		if err != nil || again != want {
+			t.Errorf("%q written as %q reads back as %+v, %v", text, got.String(), again, err)
+		}
+	}
+
+	for _, text := range []string{"", "L", "X 80:a:80", "L 80", "L 80:host", "L 0:host:80", "L 80:host:99999", "D 80:host:80", "L a:b:c:d:e", "L [::1:80:h:1", "L 80:host:80 extra", "L 80::80"} {
+		if got, err := ParseForward(text); err == nil {
+			t.Errorf("%q accepted as %+v", text, got)
+		}
+	}
+
+	list, err := ParseForwards("L 8080:a:80\n\n  D 1080  \n")
+	if err != nil || len(list) != 2 || list[1].Kind != Dynamic {
+		t.Errorf("list: %+v, %v", list, err)
+	}
+
+	if _, err := ParseForwards("L 8080:a:80\nnonsense"); err == nil {
+		t.Error("a bad line was accepted")
+	}
+
+	s, n := sample(t)
+	n["web"].Forwards = list
+
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	again, err := Open(s.path)
+	if err != nil || !reflect.DeepEqual(again.Find(n["web"].ID).Forwards, list) {
+		t.Errorf("forwards after reopening: %+v, %v", again.Find(n["web"].ID).Forwards, err)
+	}
+}

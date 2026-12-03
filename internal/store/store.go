@@ -68,6 +68,8 @@ type Node struct {
 	Kind     Kind    `json:"kind"`
 	Name     string  `json:"name"`
 	Children []*Node `json:"children,omitempty"`
+	// Forwards are the forwarded ports of an SSH connection; they are not inherited.
+	Forwards []Forward `json:"forwards,omitempty"`
 
 	Settings
 

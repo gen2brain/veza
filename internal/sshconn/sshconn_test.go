@@ -30,8 +30,9 @@ type server struct {
 	requests atomic.Int32
 	legacy   atomic.Bool
 
-	mu      sync.Mutex
-	started []string
+	mu        sync.Mutex
+	started   []string
+	listeners map[uint32]net.Listener
 }
 
 func newKey(t *testing.T) (ssh.Signer, ed25519.PrivateKey) {
@@ -127,6 +128,34 @@ func (s *server) serve(conn net.Conn) {
 		for r := range reqs {
 			s.requests.Add(1)
 
+			if r.Type == "tcpip-forward" {
+				s.listen(sc, r)
+
+				continue
+			}
+
+			if r.Type == "cancel-tcpip-forward" {
+				var which struct {
+					Host string
+					Port uint32
+				}
+
+				ssh.Unmarshal(r.Payload, &which)
+
+				s.mu.Lock()
+				l := s.listeners[which.Port]
+				delete(s.listeners, which.Port)
+				s.mu.Unlock()
+
+				if l != nil {
+					l.Close()
+				}
+
+				r.Reply(l != nil, nil)
+
+				continue
+			}
+
 			if r.WantReply {
 				r.Reply(true, nil)
 			}
@@ -153,6 +182,73 @@ func (s *server) serve(conn net.Conn) {
 
 		go s.session(channel, requests)
 	}
+}
+
+func (s *server) listen(sc *ssh.ServerConn, r *ssh.Request) {
+	var want struct {
+		Host string
+		Port uint32
+	}
+
+	if err := ssh.Unmarshal(r.Payload, &want); err != nil {
+		r.Reply(false, nil)
+
+		return
+	}
+
+	l, err := net.Listen("tcp", net.JoinHostPort(want.Host, fmt.Sprint(want.Port)))
+	if err != nil {
+		r.Reply(false, nil)
+
+		return
+	}
+
+	port := uint32(l.Addr().(*net.TCPAddr).Port)
+
+	s.mu.Lock()
+	if s.listeners == nil {
+		s.listeners = map[uint32]net.Listener{}
+	}
+
+	s.listeners[port] = l
+	s.mu.Unlock()
+
+	r.Reply(true, ssh.Marshal(struct{ Port uint32 }{port}))
+
+	go func() {
+		sc.Wait()
+		l.Close()
+	}()
+
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+
+			go func() {
+				defer conn.Close()
+
+				payload := ssh.Marshal(struct {
+					Host       string
+					Port       uint32
+					OriginHost string
+					OriginPort uint32
+				}{want.Host, port, "127.0.0.1", 1})
+
+				channel, requests, err := sc.OpenChannel("forwarded-tcpip", payload)
+				if err != nil {
+					return
+				}
+				defer channel.Close()
+
+				go ssh.DiscardRequests(requests)
+				go io.Copy(channel, conn)
+				io.Copy(conn, channel)
+			}()
+		}
+	}()
 }
 
 func (s *server) forward(ch ssh.NewChannel) {
@@ -615,4 +711,166 @@ func TestLegacy(t *testing.T) {
 	other.Password = cfg.Password
 	other.Legacy = true
 	dial(t, other)
+}
+
+func echoServer(t *testing.T) string {
+	t.Helper()
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { l.Close() })
+
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+
+			go func() {
+				defer conn.Close()
+
+				lines := bufio.NewScanner(conn)
+				for lines.Scan() {
+					fmt.Fprintf(conn, "echo %s\n", lines.Text())
+				}
+			}()
+		}
+	}()
+
+	return l.Addr().String()
+}
+
+func roundTrip(t *testing.T, conn net.Conn, word string) {
+	t.Helper()
+
+	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	fmt.Fprintf(conn, "%s\n", word)
+
+	line, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil || line != "echo "+word+"\n" {
+		t.Fatalf("%s: %q, %v", word, line, err)
+	}
+}
+
+func TestForwarding(t *testing.T) {
+	s := startServer(t, nil)
+	cfg, _, _ := s.config2(t)
+	cfg.Password = func() (string, error) { return "secret", nil }
+	c := dial(t, cfg)
+
+	target := echoServer(t)
+	ctx := context.Background()
+
+	local, err := c.Local(ctx, "127.0.0.1:0", target)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	conn, err := net.Dial("tcp", local.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	roundTrip(t, conn, "local")
+	conn.Close()
+
+	remote, err := c.Remote("127.0.0.1:0", target)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	conn, err = net.Dial("tcp", remote.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	roundTrip(t, conn, "remote")
+	conn.Close()
+
+	dynamic, err := c.Dynamic(ctx, "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	host, port, _ := net.SplitHostPort(target)
+
+	var number uint16
+	fmt.Sscan(port, &number)
+
+	for name, address := range map[string][]byte{
+		"ipv4":   append([]byte{1}, net.ParseIP(host).To4()...),
+		"domain": append([]byte{3, byte(len("localhost"))}, "localhost"...),
+	} {
+		conn, err = net.Dial("tcp", dynamic.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		conn.SetDeadline(time.Now().Add(5 * time.Second))
+		conn.Write([]byte{5, 1, 0})
+
+		reply := make([]byte, 2)
+		if _, err := io.ReadFull(conn, reply); err != nil || reply[1] != 0 {
+			t.Fatalf("%s greeting: %v, %v", name, reply, err)
+		}
+
+		request := append([]byte{5, 1, 0}, address...)
+		conn.Write(binary.BigEndian.AppendUint16(request, number))
+
+		answer := make([]byte, 10)
+		if _, err := io.ReadFull(conn, answer); err != nil || answer[1] != 0 {
+			t.Fatalf("%s connect: %v, %v", name, answer, err)
+		}
+
+		roundTrip(t, conn, name)
+		conn.Close()
+	}
+
+	conn, err = net.Dial("tcp", dynamic.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	conn.Write([]byte{5, 1, 0, 5, 1, 0, 1, 127, 0, 0, 1, 0, 1})
+
+	refused := make([]byte, 12)
+	if _, err := io.ReadFull(conn, refused); err != nil || refused[3] == 0 {
+		t.Errorf("connect to a closed port: %v, %v", refused, err)
+	}
+
+	conn.Close()
+
+	held, err := net.Dial("tcp", local.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	roundTrip(t, held, "held")
+
+	for _, f := range []*Forwarding{local, remote, dynamic} {
+		address := f.Addr().String()
+
+		if err := f.Close(); err != nil {
+			t.Errorf("closing %s: %v", address, err)
+		}
+
+		if conn, err := net.DialTimeout("tcp", address, time.Second); err == nil {
+			conn.Close()
+			t.Errorf("%s still accepts connections", address)
+		}
+	}
+
+	held.SetDeadline(time.Now().Add(2 * time.Second))
+	if _, err := held.Read(make([]byte, 1)); err == nil {
+		t.Error("a forwarded connection survived the close")
+	}
+
+	if _, err := c.Local(ctx, local.Addr().String(), target); err != nil {
+		t.Errorf("the port is not free again: %v", err)
+	}
 }
