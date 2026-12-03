@@ -28,8 +28,11 @@ type session struct {
 	since   atomic.Int64
 	facts   func() [][2]string
 	remote  func() *sshconn.Client
-	macros  []store.Macro
-	lookup  subst.Lookup
+	play    func(name string)
+
+	onConnect string
+	macros    []store.Macro
+	lookup    subst.Lookup
 }
 
 type action struct {
@@ -364,6 +367,15 @@ func tabMenu(_ iup.Ihandle, pos int) int {
 
 	if iup.GetClassName(s.view) == "terminal" {
 		entries = append(entries, item("Find...", func() { showFind(s.view) }))
+	}
+
+	if names := scripts(); s.play != nil && len(names) > 0 {
+		var list []iup.Ihandle
+		for _, name := range names {
+			list = append(list, item(strings.TrimSuffix(name, ".lua"), func() { s.play(name) }))
+		}
+
+		entries = append(entries, iup.Submenu("Run script", iup.Menu(list...)))
 	}
 
 	if s.remote != nil {

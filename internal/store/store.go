@@ -101,6 +101,8 @@ type Node struct {
 	Expect []expect.Rule `json:"expect,omitempty"`
 	// Favourite puts the connection at the top of the lists of recent connections.
 	Favourite bool `json:"favourite,omitempty"`
+	// Script names a Lua script of the scripts folder that runs when the session is connected.
+	Script string `json:"script,omitempty"`
 	// NoExpect stops the Expect rules of the groups and the common ones from applying here.
 	NoExpect bool `json:"no_expect,omitempty"`
 	// Before is a local command run before connecting, After one run when the session has ended.

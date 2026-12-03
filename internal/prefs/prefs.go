@@ -66,6 +66,9 @@ type Prefs struct {
 	Expect string `json:"expect,omitempty"`
 	Macros string `json:"macros,omitempty"`
 
+	// ScriptsUnsafe lets scripts run local commands and read or write files.
+	ScriptsUnsafe bool `json:"scripts_unsafe"`
+
 	// Variables are the values <GV:name> stands for.
 	Variables map[string]string `json:"variables,omitempty"`
 }

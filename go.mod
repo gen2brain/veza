@@ -43,6 +43,7 @@ require (
 	github.com/gen2brain/pngn v0.1.3
 	github.com/gen2brain/rfb v0.0.0
 	github.com/pkg/sftp v1.13.13
+	github.com/yuin/gopher-lua v1.1.2
 	gopkg.in/yaml.v3 v3.0.1
 )
 

@@ -14,6 +14,7 @@ import (
 	"github.com/gen2brain/iup-go/iup"
 
 	"github.com/gen2brain/veza/internal/expect"
+	"github.com/gen2brain/veza/internal/script"
 	"github.com/gen2brain/veza/internal/sshconn"
 	"github.com/gen2brain/veza/internal/store"
 	"github.com/gen2brain/veza/internal/subst"
@@ -46,6 +47,10 @@ type streamTab struct {
 	wake      chan struct{}
 	connected atomic.Bool
 	log       *termlog.Writer
+
+	taps []*script.Tap
+	ctx  context.Context
+	fill func(text string) (string, error)
 }
 
 type streamOptions struct {
@@ -77,6 +82,12 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 	t.close = t.stop
 	t.cluster = options.cluster
 	t.node = options.node
+	t.ctx = ctx
+	t.play = func(name string) { go t.runScript(t.ctx, name) }
+
+	if options.node != nil {
+		t.onConnect = options.node.Script
+	}
 	t.remote = options.remote
 	t.facts = func() [][2]string {
 		var rows [][2]string
@@ -273,6 +284,14 @@ func (t *streamTab) serve(ctx context.Context, s stream, rules []expect.Rule, fi
 
 	t.connected.Store(true)
 	t.since.Store(time.Now().Unix())
+	t.fill = fill
+
+	if t.onConnect != "" {
+		running, stop := context.WithCancel(ctx)
+		defer stop()
+
+		go t.runScript(running, t.onConnect)
+	}
 
 	defer func() {
 		t.connected.Store(false)
@@ -309,6 +328,7 @@ func (t *streamTab) serve(ctx context.Context, s stream, rules []expect.Rule, fi
 			n, err := s.Read(buf)
 			if n > 0 {
 				t.output(buf[:n])
+				t.feedTaps(buf[:n])
 
 				guard.Lock()
 				sends := matcher.Feed(buf[:n])

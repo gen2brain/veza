@@ -242,6 +242,9 @@ func showSettings() {
 	commonMacros := iup.Text().SetAttributes("MULTILINE=YES, VISIBLECOLUMNS=36, VISIBLELINES=5, EXPAND=YES, FONTFACE=Monospace")
 	commonMacros.SetAttribute("VALUE", settings.Macros)
 
+	unsafeScripts := toggle(settings.ScriptsUnsafe)
+	unsafeScripts.SetAttribute("TIP", "Off, a script can only talk to its session. On, it also gets Lua's io and os libraries: only for scripts you trust.")
+
 	globals := iup.Text().SetAttributes("MULTILINE=YES, VISIBLECOLUMNS=36, VISIBLELINES=8, EXPAND=YES, FONTFACE=Monospace")
 	globals.SetAttribute("VALUE", defined.String())
 
@@ -290,6 +293,7 @@ func showSettings() {
 			iup.Label("Common macros"),
 			commonMacros,
 			hint("Offered in the menu of every session tab. One per line: name => text to type."),
+			frame("Lua scripts", "Folder", iup.Label(scriptsDir), "May run commands and use files", unsafeScripts),
 		).SetAttributes("GAP=8")},
 		{"Variables", "Values shared by every connection.", iup.Vbox(
 			globals,
@@ -354,6 +358,7 @@ func showSettings() {
 			return iup.DEFAULT
 		}
 
+		next.ScriptsUnsafe = isOn(unsafeScripts)
 		next.Variables = map[string]string{}
 
 		for _, line := range strings.Split(iup.GetAttribute(globals, "VALUE"), "\n") {

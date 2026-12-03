@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -342,6 +343,25 @@ func editNode(n, parent *store.Node) bool {
 		rulesHint += fmt.Sprintf("\nLeft empty, the %d common rules of the preferences apply.", len(common))
 	}
 
+	onConnect := iup.List().SetAttributes("DROPDOWN=YES, VISIBLEITEMS=10, EXPAND=HORIZONTAL")
+	iup.SetAttributeId(onConnect, "", 1, "None")
+	onConnect.SetAttribute("VALUE", 1)
+
+	scriptNames := scripts()
+	if n.Script != "" && !slices.Contains(scriptNames, n.Script) {
+		scriptNames = append(scriptNames, n.Script)
+	}
+
+	for i, name := range scriptNames {
+		iup.SetAttributeId(onConnect, "", i+2, name)
+
+		if name == n.Script {
+			onConnect.SetAttribute("VALUE", i+2)
+		}
+	}
+
+	onConnect.SetAttribute("TIP", "A Lua script from "+scriptsDir+" that runs each time the session is connected")
+
 	noExpect := iup.Toggle("Use no rules here, not the group's and not the common ones")
 	if n.NoExpect {
 		noExpect.SetAttribute("VALUE", "ON")
@@ -360,6 +380,7 @@ func editNode(n, parent *store.Node) bool {
 		hint(rulesHint),
 		noExpect,
 		frame("Local commands", "Run before", before, "Run after", after),
+		frame("Script", "Run when connected", onConnect),
 	).SetAttributes("GAP=8")})
 
 	macrosHint := "One per line: name => text to type. They are in the menu of the session tab.\n" +
@@ -479,6 +500,11 @@ func editNode(n, parent *store.Node) bool {
 		n.Cluster = strings.TrimSpace(iup.GetAttribute(cluster, "VALUE"))
 		n.Macros, _ = store.ParseMacros(iup.GetAttribute(macros, "VALUE"))
 		n.NoExpect = iup.GetAttribute(noExpect, "VALUE") == "ON"
+		n.Script = ""
+
+		if v := onConnect.GetInt("VALUE"); !group && v >= 2 && v-2 < len(scriptNames) {
+			n.Script = scriptNames[v-2]
+		}
 		n.Expect, _ = store.ParseExpect(iup.GetAttribute(rules, "VALUE"))
 		n.Before = strings.TrimSpace(iup.GetAttribute(before, "VALUE"))
 		n.After = strings.TrimSpace(iup.GetAttribute(after, "VALUE"))

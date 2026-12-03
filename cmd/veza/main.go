@@ -64,6 +64,8 @@ func main() {
 	loadAppIcon()
 	loadRecent()
 
+	scriptsDir = filepath.Join(iup.GetGlobal("CONFIGDIR"), appName, "scripts")
+
 	dlg := mainDialog()
 	initMainLoop(dlg)
 	dlg.SetCallback("CLOSE_CB", iup.CloseFunc(func(iup.Ihandle) int {
