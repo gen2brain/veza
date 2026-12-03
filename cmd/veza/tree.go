@@ -1,0 +1,253 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/gen2brain/iup-go/iup"
+
+	"github.com/gen2brain/veza/internal/store"
+)
+
+var (
+	treeNodes = map[uintptr]*store.Node{}
+	treeKeys  = map[*store.Node]uintptr{}
+	treeNext  uintptr
+)
+
+func fillTree() {
+	tree := iup.GetHandle("tree")
+	selected := selectedNode()
+
+	tree.SetAttribute("DELNODE0", "ALL")
+	clear(treeNodes)
+	clear(treeKeys)
+
+	addChildren(tree, connections.Root, -1)
+
+	if id := treeID(selected); id >= 0 {
+		tree.SetAttribute("VALUE", id)
+	}
+}
+
+func addChildren(tree iup.Ihandle, parent *store.Node, parentID int) {
+	last := -1
+
+	for _, n := range parent.Children {
+		kind := "LEAF"
+		if n.Kind == store.Group {
+			kind = "BRANCH"
+		}
+
+		if last < 0 {
+			tree.SetAttribute(fmt.Sprintf("ADD%s%d", kind, parentID), n.Name)
+		} else {
+			tree.SetAttribute(fmt.Sprintf("INSERT%s%d", kind, last), n.Name)
+		}
+
+		last = tree.GetInt("LASTADDNODE")
+
+		treeNext++
+		treeNodes[treeNext] = n
+		treeKeys[n] = treeNext
+		iup.TreeSetUserId(tree, last, treeNext)
+
+		addChildren(tree, n, last)
+	}
+}
+
+func treeNode(id int) *store.Node {
+	if id < 0 {
+		return nil
+	}
+
+	return treeNodes[iup.TreeGetUserId(iup.GetHandle("tree"), id)]
+}
+
+func treeID(n *store.Node) int {
+	key, ok := treeKeys[n]
+	if !ok {
+		return -1
+	}
+
+	return iup.TreeGetId(iup.GetHandle("tree"), key)
+}
+
+func selectedNode() *store.Node {
+	tree := iup.GetHandle("tree")
+	if tree.GetInt("COUNT") == 0 {
+		return nil
+	}
+
+	return treeNode(tree.GetInt("VALUE"))
+}
+
+func describe(n *store.Node) string {
+	path := strings.Join(n.Path(), " / ")
+	if n.Kind == store.Group {
+		return path
+	}
+
+	s := n.Resolve()
+	if s.Protocol == "shell" {
+		return path + "    local shell"
+	}
+
+	target := s.Host
+	if s.User != "" {
+		target = s.User + "@" + target
+	}
+
+	return fmt.Sprintf("%s    %s://%s:%d", path, s.Protocol, target, s.Port)
+}
+
+func target() *store.Node {
+	n := selectedNode()
+	if n == nil {
+		return connections.Root
+	}
+
+	if n.Kind == store.Connection {
+		return n.Parent()
+	}
+
+	return n
+}
+
+func newNode(group bool) {
+	n := &store.Node{Kind: store.Connection, Name: "New connection"}
+	if group {
+		n = &store.Node{Kind: store.Group, Name: "New group"}
+	}
+
+	parent := target()
+	n.Protocol = ""
+
+	if !editNode(n, parent) {
+		return
+	}
+
+	if err := connections.Add(parent, n); err != nil {
+		iup.MessageError(iup.GetHandle("dlg"), err.Error())
+
+		return
+	}
+
+	save()
+	fillTree()
+
+	if id := treeID(n); id >= 0 {
+		iup.GetHandle("tree").SetAttribute("VALUE", id)
+	}
+
+	updateStatus()
+}
+
+func treeMenu(tree iup.Ihandle, id int) int {
+	tree.SetAttribute("VALUE", id)
+
+	n := treeNode(id)
+	if n == nil {
+		return iup.DEFAULT
+	}
+
+	var first iup.Ihandle
+	if n.Kind == store.Connection {
+		first = item("Connect", func() { connect(n) })
+	} else {
+		first = item("New connection here", func() { newNode(false) })
+	}
+
+	menu := iup.Menu(
+		first,
+		iup.MenuSeparator(),
+		item("Edit", func() {
+			if editNode(n, n.Parent()) {
+				save()
+				fillTree()
+				updateStatus()
+			}
+		}),
+		item("Rename", func() { tree.SetAttribute("RENAME", "YES") }),
+		item("Delete", func() { deleteNode(n) }),
+	)
+
+	iup.Popup(menu, iup.MOUSEPOS, iup.MOUSEPOS)
+	iup.Destroy(menu)
+	updateStatus()
+
+	return iup.DEFAULT
+}
+
+func deleteNode(n *store.Node) {
+	what := "connection"
+	if n.Kind == store.Group {
+		what = fmt.Sprintf("group and the %d items in it", count(n))
+	}
+
+	if iup.Alarm("Delete", fmt.Sprintf("Delete the %s \"%s\"?", what, n.Name), "Delete", "Cancel", "") != 1 {
+		return
+	}
+
+	if err := connections.Remove(n); err != nil {
+		iup.MessageError(iup.GetHandle("dlg"), err.Error())
+
+		return
+	}
+
+	save()
+	fillTree()
+}
+
+func count(n *store.Node) int {
+	total := len(n.Children)
+	for _, c := range n.Children {
+		total += count(c)
+	}
+
+	return total
+}
+
+func treeRenamed(_ iup.Ihandle, id int, title string) int {
+	n := treeNode(id)
+	if n == nil || strings.TrimSpace(title) == "" {
+		return iup.IGNORE
+	}
+
+	n.Name = strings.TrimSpace(title)
+	save()
+	updateStatus()
+
+	return iup.DEFAULT
+}
+
+func treeDropped(_ iup.Ihandle, dragID, dropID, _, _ int) int {
+	n, onto := treeNode(dragID), treeNode(dropID)
+	if n == nil || onto == nil || n == onto {
+		return iup.IGNORE
+	}
+
+	parent, pos := onto, 0
+	if onto.Kind == store.Connection {
+		parent = onto.Parent()
+
+		for i, c := range parent.Children {
+			if c == onto {
+				pos = i + 1
+			}
+		}
+	}
+
+	if err := connections.Move(n, parent, pos); err != nil {
+		return iup.IGNORE
+	}
+
+	save()
+	fillTree()
+
+	if id := treeID(n); id >= 0 {
+		iup.GetHandle("tree").SetAttribute("VALUE", id)
+	}
+
+	return iup.IGNORE
+}

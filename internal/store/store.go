@@ -1,0 +1,327 @@
+// Package store keeps the tree of groups and connections.
+package store
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// Kind tells a group from a connection.
+type Kind string
+
+const (
+	Group      Kind = "group"
+	Connection Kind = "connection"
+)
+
+// Protocols in the order they are offered.
+var Protocols = []string{"ssh", "telnet", "vnc", "rdp", "serial", "shell"}
+
+var ports = map[string]int{"ssh": 22, "telnet": 23, "vnc": 5900, "rdp": 3389}
+
+var (
+	// ErrNotFound is returned when no node has the identifier.
+	ErrNotFound = errors.New("store: not found")
+	// ErrCycle is returned when a group would be moved into itself.
+	ErrCycle = errors.New("store: a group cannot be moved into itself")
+	// ErrNotGroup is returned when the target of an insertion is a connection.
+	ErrNotGroup = errors.New("store: not a group")
+)
+
+// Settings are the values a connection has and a group passes on; an empty value is inherited.
+type Settings struct {
+	Protocol string `json:"protocol,omitempty"`
+	Host     string `json:"host,omitempty"`
+	Port     int    `json:"port,omitempty"`
+	User     string `json:"user,omitempty"`
+}
+
+// Node is a group or a connection.
+type Node struct {
+	ID       string  `json:"id"`
+	Kind     Kind    `json:"kind"`
+	Name     string  `json:"name"`
+	Children []*Node `json:"children,omitempty"`
+
+	Settings
+
+	parent *Node
+}
+
+// Store is the tree with its file.
+type Store struct {
+	Root *Node
+
+	path string
+	ids  map[string]*Node
+}
+
+type document struct {
+	Version int     `json:"version"`
+	Nodes   []*Node `json:"nodes"`
+}
+
+const version = 1
+
+// NewID returns a random identifier.
+func NewID() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+
+	return hex.EncodeToString(b)
+}
+
+// New returns an empty store that saves to path.
+func New(path string) *Store {
+	return &Store{Root: &Node{Kind: Group}, path: path, ids: map[string]*Node{}}
+}
+
+// Open reads the store from path; a missing file gives an empty store.
+func Open(path string) (*Store, error) {
+	s := New(path)
+
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return s, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	var doc document
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("store: %s: %w", path, err)
+	}
+
+	if doc.Version > version {
+		return nil, fmt.Errorf("store: %s was written by a newer version (%d)", path, doc.Version)
+	}
+
+	s.Root.Children = doc.Nodes
+	if err := s.index(s.Root); err != nil {
+		return nil, fmt.Errorf("store: %s: %w", path, err)
+	}
+
+	return s, nil
+}
+
+func (s *Store) index(n *Node) error {
+	for _, c := range n.Children {
+		if c == nil || c.ID == "" || (c.Kind != Group && c.Kind != Connection) {
+			return errors.New("a node has no identifier or kind")
+		}
+
+		if s.ids[c.ID] != nil {
+			return fmt.Errorf("identifier %s is used twice", c.ID)
+		}
+
+		if c.Kind == Connection && len(c.Children) > 0 {
+			return fmt.Errorf("connection %s has children", c.ID)
+		}
+
+		c.parent = n
+		s.ids[c.ID] = c
+
+		if err := s.index(c); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// Save writes the store to its file.
+func (s *Store) Save() error {
+	nodes := s.Root.Children
+	if nodes == nil {
+		nodes = []*Node{}
+	}
+
+	data, err := json.MarshalIndent(document{Version: version, Nodes: nodes}, "", "\t")
+	if err != nil {
+		return err
+	}
+
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		return err
+	}
+
+	tmp, err := os.CreateTemp(filepath.Dir(s.path), filepath.Base(s.path)+".*")
+	if err != nil {
+		return err
+	}
+
+	defer os.Remove(tmp.Name())
+
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+
+		return err
+	}
+
+	if _, err := tmp.Write(append(data, '\n')); err != nil {
+		tmp.Close()
+
+		return err
+	}
+
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+
+		return err
+	}
+
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+
+	return os.Rename(tmp.Name(), s.path)
+}
+
+// Find returns the node with the identifier, or nil.
+func (s *Store) Find(id string) *Node {
+	return s.ids[id]
+}
+
+// Parent returns the group that holds the node; the root has none.
+func (n *Node) Parent() *Node {
+	return n.parent
+}
+
+// Add puts a new node at the end of a group.
+func (s *Store) Add(parent *Node, n *Node) error {
+	return s.Insert(parent, len(parent.Children), n)
+}
+
+// Insert puts a new node into a group at the position.
+func (s *Store) Insert(parent *Node, pos int, n *Node) error {
+	if parent.Kind != Group {
+		return ErrNotGroup
+	}
+
+	if n.ID == "" {
+		n.ID = NewID()
+	}
+
+	if s.ids[n.ID] != nil {
+		return fmt.Errorf("store: identifier %s is used twice", n.ID)
+	}
+
+	pos = min(max(pos, 0), len(parent.Children))
+	parent.Children = append(parent.Children[:pos], append([]*Node{n}, parent.Children[pos:]...)...)
+	n.parent = parent
+	s.ids[n.ID] = n
+
+	return s.index(n)
+}
+
+// Remove deletes the node and everything in it.
+func (s *Store) Remove(n *Node) error {
+	if n.parent == nil || s.ids[n.ID] != n {
+		return ErrNotFound
+	}
+
+	n.parent.detach(n)
+	s.forget(n)
+
+	return nil
+}
+
+func (n *Node) detach(child *Node) {
+	for i, c := range n.Children {
+		if c == child {
+			n.Children = append(n.Children[:i], n.Children[i+1:]...)
+
+			break
+		}
+	}
+
+	child.parent = nil
+}
+
+func (s *Store) forget(n *Node) {
+	delete(s.ids, n.ID)
+
+	for _, c := range n.Children {
+		s.forget(c)
+	}
+}
+
+// Move puts the node into a group at the position.
+func (s *Store) Move(n, parent *Node, pos int) error {
+	if n.parent == nil || s.ids[n.ID] != n {
+		return ErrNotFound
+	}
+
+	if parent.Kind != Group {
+		return ErrNotGroup
+	}
+
+	for p := parent; p != nil; p = p.parent {
+		if p == n {
+			return ErrCycle
+		}
+	}
+
+	if n.parent == parent {
+		for i, c := range parent.Children {
+			if c == n && i < pos {
+				pos--
+			}
+		}
+	}
+
+	n.parent.detach(n)
+
+	pos = min(max(pos, 0), len(parent.Children))
+	parent.Children = append(parent.Children[:pos], append([]*Node{n}, parent.Children[pos:]...)...)
+	n.parent = parent
+
+	return nil
+}
+
+// Resolve returns the settings of the node with the inherited values filled in.
+func (n *Node) Resolve() Settings {
+	out := n.Settings
+
+	for p := n.parent; p != nil; p = p.parent {
+		if out.Protocol == "" {
+			out.Protocol = p.Protocol
+		}
+
+		if out.Port == 0 && (p.Protocol == "" || p.Protocol == out.Protocol || out.Protocol == "") {
+			out.Port = p.Port
+		}
+
+		if out.User == "" {
+			out.User = p.User
+		}
+	}
+
+	if out.Protocol == "" {
+		out.Protocol = Protocols[0]
+	}
+
+	if out.Port == 0 {
+		out.Port = ports[out.Protocol]
+	}
+
+	return out
+}
+
+// Path returns the names from the top group down to the node.
+func (n *Node) Path() []string {
+	var out []string
+
+	for p := n; p != nil && p.parent != nil; p = p.parent {
+		out = append([]string{p.Name}, out...)
+	}
+
+	return out
+}

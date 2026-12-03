@@ -1,0 +1,84 @@
+package main
+
+import (
+	"fmt"
+
+	"github.com/gen2brain/iup-go/iup"
+)
+
+func mainDialog() iup.Ihandle {
+	tree := iup.Tree().SetAttributes("ADDROOT=NO, ADDEXPANDED=YES, EXPAND=YES, SHOWRENAME=YES, SHOWDRAGDROP=YES, VISIBLECOLUMNS=22, VISIBLELINES=20").SetHandle("tree")
+	tree.SetCallback("EXECUTELEAF_CB", iup.ExecuteLeafFunc(func(_ iup.Ihandle, id int) int {
+		connect(treeNode(id))
+
+		return iup.DEFAULT
+	}))
+	tree.SetCallback("RIGHTCLICK_CB", iup.RightClickFunc(treeMenu))
+	tree.SetCallback("RENAME_CB", iup.RenameFunc(treeRenamed))
+	tree.SetCallback("DRAGDROP_CB", iup.DragDropFunc(treeDropped))
+	tree.SetCallback("SELECTION_CB", iup.SelectionFunc(func(iup.Ihandle, int, int) int {
+		updateStatus()
+
+		return iup.DEFAULT
+	}))
+
+	tabs := iup.Tabs().SetAttributes("EXPAND=YES, SHOWCLOSE=YES, ALLOWREORDER=YES").SetHandle("tabs")
+	tabs.SetCallback("TABCLOSE_CB", iup.TabCloseFunc(tabClosed))
+	tabs.SetCallback("REORDER_CB", iup.ReorderFunc(tabReordered))
+	tabs.SetCallback("TABCHANGE_CB", iup.TabChangeFunc(func(_, current, _ iup.Ihandle) int {
+		iup.SetFocus(current)
+		updateStatus()
+
+		return iup.DEFAULT
+	}))
+
+	toolbar := iup.Hbox(
+		button("New connection", func() { newNode(false) }),
+		button("New group", func() { newNode(true) }),
+		iup.Label("").SetAttribute("SEPARATOR", "VERTICAL"),
+		button("Connect", func() { connect(selectedNode()) }),
+		button("Local shell", func() { openShell("Shell", "") }),
+		iup.Fill(),
+	).SetAttributes("NMARGIN=8x6, NGAP=6, ALIGNMENT=ACENTER")
+
+	panes := iup.Split(tree, tabs).SetAttributes("ORIENTATION=VERTICAL, VALUE=220, MINMAX=100:500").SetHandle("split")
+
+	status := iup.Label("").SetAttributes("EXPAND=HORIZONTAL, PADDING=8x4").SetHandle("status")
+
+	dlg := iup.Dialog(iup.Vbox(toolbar, panes, status).SetAttributes("NGAP=2")).SetHandle("dlg")
+	dlg.SetAttributes("TITLE=veza, SHRINK=YES")
+
+	return dlg
+}
+
+func button(title string, action func()) iup.Ihandle {
+	b := iup.Button(title).SetAttributes("PADDING=6x3, CANFOCUS=NO")
+	b.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int {
+		action()
+
+		return iup.DEFAULT
+	}))
+
+	return b
+}
+
+func item(title string, action func()) iup.Ihandle {
+	it := iup.MenuItem(title)
+	it.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int {
+		action()
+
+		return iup.DEFAULT
+	}))
+
+	return it
+}
+
+func updateStatus() {
+	text := fmt.Sprintf("%d open", len(sessions))
+
+	if n := selectedNode(); n != nil && n != connections.Root {
+		text = describe(n) + "    " + text
+	}
+
+	iup.GetHandle("status").SetAttribute("TITLE", text)
+}

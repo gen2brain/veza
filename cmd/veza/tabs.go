@@ -1,0 +1,159 @@
+package main
+
+import (
+	"fmt"
+
+	"github.com/gen2brain/iup-go/iup"
+
+	"github.com/gen2brain/veza/internal/store"
+)
+
+type session struct {
+	title string
+	view  iup.Ihandle
+}
+
+var sessions []*session
+
+func connect(n *store.Node) {
+	if n == nil || n.Kind != store.Connection {
+		return
+	}
+
+	s := n.Resolve()
+	if s.Protocol == "shell" {
+		openShell(n.Name, s.Host)
+
+		return
+	}
+
+	iup.GetHandle("status").SetAttribute("TITLE", fmt.Sprintf("%s is not implemented yet", s.Protocol))
+}
+
+func openShell(title, command string) {
+	term := iup.Terminal().SetAttributes("EXPAND=YES, SCROLLBACKLINES=10000")
+	if iup.GetAttribute(term, "AVAILABLE") != "YES" {
+		iup.Destroy(term)
+		iup.MessageError(iup.GetHandle("dlg"), "This system cannot run a local shell.")
+
+		return
+	}
+
+	s := &session{title: title, view: term}
+
+	term.SetCallback("TITLECHANGED_CB", iup.TerminalTitleChangedFunc(func(_ iup.Ihandle, text string) int {
+		if text != "" {
+			s.title = text
+			retitle(s)
+		}
+
+		return iup.DEFAULT
+	}))
+	term.SetCallback("EXECEXIT_CB", iup.TerminalExecExitFunc(func(iup.Ihandle, int) int {
+		closeSession(s)
+
+		return iup.DEFAULT
+	}))
+
+	start := func() {
+		if command == "" {
+			term.SetAttribute("EXEC", nil)
+		} else {
+			term.SetAttribute("EXEC", command)
+		}
+
+		if err := iup.GetAttribute(term, "PTYERROR"); err != "" {
+			term.SetAttribute("WRITE", "\033[31m"+err+"\033[0m\r\n")
+		}
+	}
+
+	if iup.GetAttribute(iup.GetHandle("tabs"), "WID") == "" {
+		term.SetCallback("MAP_CB", iup.MapFunc(func(iup.Ihandle) int {
+			start()
+
+			return iup.DEFAULT
+		}))
+	}
+
+	addSession(s)
+
+	if iup.GetAttribute(term, "PTYPID") == "-1" && iup.GetAttribute(term, "WID") != "" {
+		start()
+	}
+}
+
+func addSession(s *session) {
+	tabs := iup.GetHandle("tabs")
+	pos := len(sessions)
+	sessions = append(sessions, s)
+
+	iup.Append(tabs, s.view)
+
+	if iup.GetAttribute(tabs, "WID") != "" {
+		iup.Map(s.view)
+		iup.Refresh(iup.GetDialog(tabs))
+	}
+
+	iup.SetAttributeId(tabs, "TABTITLE", pos, s.title)
+	tabs.SetAttribute("VALUEPOS", pos)
+	iup.SetFocus(s.view)
+
+	updateStatus()
+}
+
+func position(s *session) int {
+	for i, o := range sessions {
+		if o == s {
+			return i
+		}
+	}
+
+	return -1
+}
+
+func retitle(s *session) {
+	if pos := position(s); pos >= 0 {
+		iup.SetAttributeId(iup.GetHandle("tabs"), "TABTITLE", pos, s.title)
+	}
+}
+
+func closeSession(s *session) {
+	pos := position(s)
+	if pos < 0 {
+		return
+	}
+
+	sessions = append(sessions[:pos], sessions[pos+1:]...)
+	iup.Destroy(s.view)
+	iup.Refresh(iup.GetHandle("dlg"))
+	updateStatus()
+}
+
+func closeSessions() {
+	for len(sessions) > 0 {
+		closeSession(sessions[len(sessions)-1])
+	}
+}
+
+func tabClosed(_ iup.Ihandle, pos int) int {
+	if pos < 0 || pos >= len(sessions) {
+		return iup.IGNORE
+	}
+
+	sessions = append(sessions[:pos], sessions[pos+1:]...)
+	updateStatus()
+
+	return iup.CONTINUE
+}
+
+func tabReordered(_ iup.Ihandle, from, to int) int {
+	if from < 0 || from >= len(sessions) || to < 0 || to >= len(sessions) {
+		return iup.IGNORE
+	}
+
+	s := sessions[from]
+	sessions = append(sessions[:from], sessions[from+1:]...)
+	sessions = append(sessions[:to], append([]*session{s}, sessions[to:]...)...)
+
+	return iup.DEFAULT
+}
