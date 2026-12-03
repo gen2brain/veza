@@ -9,6 +9,8 @@ import (
 	"io"
 	"net"
 	"os"
+	"path"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
@@ -397,3 +399,179 @@ func (c *Client) Keepalive(ctx context.Context, interval time.Duration) error {
 func (c *Client) Files() (*sftp.Client, error) {
 	return sftp.NewClient(c.Client)
 }
+
+func copyFile(dst io.Writer, src io.Reader, name string, progress func(name string, done int64)) error {
+	buf := make([]byte, 256<<10)
+
+	var done int64
+
+	for {
+		n, err := src.Read(buf)
+		if n > 0 {
+			if _, werr := dst.Write(buf[:n]); werr != nil {
+				return werr
+			}
+
+			done += int64(n)
+
+			if progress != nil {
+				progress(name, done)
+			}
+		}
+
+		if err == io.EOF {
+			return nil
+		}
+
+		if err != nil {
+			return err
+		}
+	}
+}
+
+// Download copies the remote file or folder to the local path; progress gets the file and its bytes so far.
+func Download(ctx context.Context, files *sftp.Client, remote, local string, progress func(name string, done int64)) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	info, err := files.Stat(remote)
+	if err != nil {
+		return err
+	}
+
+	if !info.IsDir() {
+		src, err := files.Open(remote)
+		if err != nil {
+			return err
+		}
+
+		defer src.Close()
+
+		dst, err := os.OpenFile(local, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, info.Mode().Perm()|0o600)
+		if err != nil {
+			return err
+		}
+
+		if err := copyFile(dst, readerFunc(func(p []byte) (int, error) {
+			if err := ctx.Err(); err != nil {
+				return 0, err
+			}
+
+			return src.Read(p)
+		}), path.Base(remote), progress); err != nil {
+			dst.Close()
+
+			return err
+		}
+
+		return dst.Close()
+	}
+
+	if err := os.MkdirAll(local, info.Mode().Perm()|0o700); err != nil {
+		return err
+	}
+
+	list, err := files.ReadDir(remote)
+	if err != nil {
+		return err
+	}
+
+	for _, e := range list {
+		if err := Download(ctx, files, path.Join(remote, e.Name()), filepath.Join(local, e.Name()), progress); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// Upload copies the local file or folder to the remote path; progress gets the file and its bytes so far.
+func Upload(ctx context.Context, files *sftp.Client, local, remote string, progress func(name string, done int64)) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	info, err := os.Stat(local)
+	if err != nil {
+		return err
+	}
+
+	if !info.IsDir() {
+		src, err := os.Open(local)
+		if err != nil {
+			return err
+		}
+
+		defer src.Close()
+
+		dst, err := files.Create(remote)
+		if err != nil {
+			return err
+		}
+
+		if err := copyFile(dst, readerFunc(func(p []byte) (int, error) {
+			if err := ctx.Err(); err != nil {
+				return 0, err
+			}
+
+			return src.Read(p)
+		}), filepath.Base(local), progress); err != nil {
+			dst.Close()
+
+			return err
+		}
+
+		if err := dst.Close(); err != nil {
+			return err
+		}
+
+		return files.Chmod(remote, info.Mode().Perm())
+	}
+
+	if err := files.MkdirAll(remote); err != nil {
+		return err
+	}
+
+	list, err := os.ReadDir(local)
+	if err != nil {
+		return err
+	}
+
+	for _, e := range list {
+		if err := Upload(ctx, files, filepath.Join(local, e.Name()), path.Join(remote, e.Name()), progress); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// Remove deletes the remote file or the folder with everything in it.
+func Remove(files *sftp.Client, remote string) error {
+	info, err := files.Lstat(remote)
+	if err != nil {
+		return err
+	}
+
+	if !info.IsDir() {
+		return files.Remove(remote)
+	}
+
+	list, err := files.ReadDir(remote)
+	if err != nil {
+		return err
+	}
+
+	for _, e := range list {
+		if err := Remove(files, path.Join(remote, e.Name())); err != nil {
+			return err
+		}
+	}
+
+	return files.RemoveDirectory(remote)
+}
+
+type readerFunc func(p []byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }

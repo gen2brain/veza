@@ -96,7 +96,7 @@ func main() {
 	iup.Show(dlg)
 
 	for _, s := range sessions {
-		fill(s.view)
+		fill(s.focus)
 	}
 
 	fillTree()
@@ -104,7 +104,7 @@ func main() {
 	loadEngine()
 
 	if len(sessions) > 0 {
-		iup.SetFocus(sessions[len(sessions)-1].view)
+		iup.SetFocus(sessions[len(sessions)-1].focus)
 	}
 
 	for _, name := range start {

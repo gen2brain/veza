@@ -1206,4 +1206,89 @@ func TestFiles(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(dir, "note.txt")); err != nil || string(data) != "through sftp" {
 		t.Errorf("on disk: %q, %v", data, err)
 	}
+
+	local := filepath.Join(t.TempDir(), "tree")
+	big := bytes.Repeat([]byte("0123456789abcdef"), 40<<10)
+
+	os.MkdirAll(filepath.Join(local, "deep", "er"), 0o755)
+	os.MkdirAll(filepath.Join(local, "empty"), 0o755)
+	os.WriteFile(filepath.Join(local, "top.txt"), []byte("top"), 0o644)
+	os.WriteFile(filepath.Join(local, "deep", "run.sh"), []byte("#!/bin/sh\n"), 0o755)
+	os.WriteFile(filepath.Join(local, "deep", "er", "big.bin"), big, 0o600)
+
+	ctx := context.Background()
+	remote := filepath.Join(dir, "up")
+	seen := map[string]int64{}
+
+	if err := Upload(ctx, files, local, remote, func(name string, done int64) { seen[name] = done }); err != nil {
+		t.Fatal(err)
+	}
+
+	if seen["big.bin"] != int64(len(big)) || seen["top.txt"] != 3 {
+		t.Errorf("upload progress: %v", seen)
+	}
+
+	if info, err := os.Stat(filepath.Join(remote, "deep", "run.sh")); err != nil || info.Mode().Perm() != 0o755 {
+		t.Errorf("uploaded mode: %v, %v", info, err)
+	}
+
+	back := filepath.Join(t.TempDir(), "back")
+	seen = map[string]int64{}
+
+	if err := Download(ctx, files, remote, back, func(name string, done int64) { seen[name] = done }); err != nil {
+		t.Fatal(err)
+	}
+
+	if seen["big.bin"] != int64(len(big)) {
+		t.Errorf("download progress: %v", seen)
+	}
+
+	if data, err := os.ReadFile(filepath.Join(back, "deep", "er", "big.bin")); err != nil || !bytes.Equal(data, big) {
+		t.Errorf("round trip of the large file: %d bytes, %v", len(data), err)
+	}
+
+	if info, err := os.Stat(filepath.Join(back, "deep", "run.sh")); err != nil || info.Mode().Perm() != 0o755 {
+		t.Errorf("downloaded mode: %v, %v", info, err)
+	}
+
+	if info, err := os.Stat(filepath.Join(back, "empty")); err != nil || !info.IsDir() {
+		t.Errorf("empty folder: %v", err)
+	}
+
+	single := filepath.Join(t.TempDir(), "one.txt")
+
+	if err := Download(ctx, files, filepath.Join(remote, "top.txt"), single, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if data, _ := os.ReadFile(single); string(data) != "top" {
+		t.Errorf("single file: %q", data)
+	}
+
+	stopped, cancel := context.WithCancel(ctx)
+	cancel()
+
+	if err := Download(stopped, files, remote, filepath.Join(t.TempDir(), "never"), nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled download: %v", err)
+	}
+
+	if err := Upload(stopped, files, local, filepath.Join(dir, "never"), nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled upload: %v", err)
+	}
+
+	if err := Remove(files, remote); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(remote); !os.IsNotExist(err) {
+		t.Errorf("after the removal: %v", err)
+	}
+
+	if err := Remove(files, filepath.Join(dir, "note.txt")); err != nil {
+		t.Error(err)
+	}
+
+	if err := Remove(files, filepath.Join(dir, "nothing")); err == nil {
+		t.Error("removed what is not there")
+	}
 }

@@ -432,8 +432,8 @@ func showSettings() {
 	loadEngine()
 
 	for _, s := range sessions {
-		if iup.GetClassName(s.view) == "terminal" {
-			styleTerminal(s.view, s.node)
+		if iup.GetClassName(s.focus) == "terminal" {
+			styleTerminal(s.focus, s.node)
 		}
 	}
 }

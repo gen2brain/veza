@@ -36,7 +36,11 @@ func mainDialog() iup.Ihandle {
 	tabs.SetCallback("RIGHTCLICK_CB", iup.RightClickFunc(tabMenu))
 	tabs.SetCallback("REORDER_CB", iup.ReorderFunc(tabReordered))
 	tabs.SetCallback("TABCHANGE_CB", iup.TabChangeFunc(func(_, current, _ iup.Ihandle) int {
-		iup.SetFocus(current)
+		for _, s := range sessions {
+			if s.view == current {
+				iup.SetFocus(s.focus)
+			}
+		}
 		updateStatus()
 		seen()
 

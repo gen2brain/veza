@@ -1,13 +1,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
-	"io"
 	"os"
 	"path"
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/gen2brain/iup-go/iup"
 	"github.com/pkg/sftp"
@@ -28,47 +29,58 @@ func size(n int64) string {
 	return fmt.Sprintf("%d B", n)
 }
 
-func transfer(dst io.Writer, src io.Reader, total int64, progress func(text string)) error {
-	buf := make([]byte, 256<<10)
+type filePane struct {
+	box    iup.Ihandle
+	files  *sftp.Client
+	stop   context.CancelFunc
+	follow iup.Ihandle
+	open   func(target string)
+}
 
-	var done int64
+func (p *filePane) shut() {
+	p.stop()
+	p.files.Close()
+}
 
-	for {
-		n, err := src.Read(buf)
-		if n > 0 {
-			if _, werr := dst.Write(buf[:n]); werr != nil {
-				return werr
-			}
-
-			done += int64(n)
-			progress(fmt.Sprintf("%s of %s", size(done), size(total)))
-		}
-
-		if err == io.EOF {
-			return nil
-		}
-
-		if err != nil {
-			return err
-		}
+func (p *filePane) track(dir string) {
+	if isOn(p.follow) {
+		p.open(dir)
 	}
 }
 
-func showFiles(title string, client *sshconn.Client) {
+func chooseFolder(title string) string {
+	dlg := iup.FileDlg().SetAttributes("DIALOGTYPE=DIR, NOCHANGEDIR=YES").SetAttribute("TITLE", title)
+	iup.SetAttributeHandle(dlg, "PARENTDIALOG", iup.GetHandle("dlg"))
+
+	defer iup.Destroy(dlg)
+
+	iup.Popup(dlg, iup.CENTERPARENT, iup.CENTERPARENT)
+
+	if dlg.GetInt("STATUS") == -1 {
+		return ""
+	}
+
+	return iup.GetAttribute(dlg, "VALUE")
+}
+
+func newFilePane(title string, client *sshconn.Client, start string, closed func()) (*filePane, error) {
 	files, err := client.Files()
 	if err != nil {
-		iup.MessageError(iup.GetHandle("dlg"), "The host does not offer file transfer: "+err.Error())
-
-		return
+		return nil, err
 	}
 
-	dir, err := files.Getwd()
-	if err != nil {
-		dir = "."
+	dir := start
+	if dir == "" {
+		if dir, err = files.Getwd(); err != nil {
+			dir = "."
+		}
 	}
 
-	where := iup.Text().SetAttributes("EXPAND=HORIZONTAL")
-	list := iup.List().SetAttributes("EXPAND=YES, VISIBLELINES=18, VISIBLECOLUMNS=60, FONTFACE=Monospace")
+	ctx, stop := context.WithCancel(context.Background())
+	p := &filePane{files: files, stop: stop}
+
+	where := iup.Text().SetAttributes("EXPAND=HORIZONTAL, VISIBLECOLUMNS=10")
+	list := iup.List().SetAttributes("EXPAND=YES, VISIBLELINES=4, VISIBLECOLUMNS=10, FONTFACE=Monospace")
 	status := iup.Label("").SetAttributes(`EXPAND=HORIZONTAL, FGCOLOR="128 128 128"`)
 
 	var (
@@ -83,9 +95,11 @@ func showFiles(title string, client *sshconn.Client) {
 		}
 	}
 
-	var open func(target string)
+	p.open = func(target string) {
+		if busy {
+			return
+		}
 
-	open = func(target string) {
 		found, err := files.ReadDir(target)
 		if err != nil {
 			say(err.Error())
@@ -111,11 +125,11 @@ func showFiles(title string, client *sshconn.Client) {
 				name, detail = name+"/", ""
 			}
 
-			if r := []rune(name); len(r) > 38 {
-				name = string(r[:37]) + "…"
+			if r := []rune(name); len(r) > 20 {
+				name = string(r[:19]) + "…"
 			}
 
-			iup.SetAttributeId(list, "", i+1, fmt.Sprintf("%-38s %10s  %s", name, detail, e.ModTime().Format("2006-01-02 15:04")))
+			iup.SetAttributeId(list, "", i+1, fmt.Sprintf("%-20s %8s  %s", name, detail, e.ModTime().Format("2006-01-02 15:04")))
 		}
 
 		say(fmt.Sprintf("%d items", len(entries)))
@@ -129,8 +143,10 @@ func showFiles(title string, client *sshconn.Client) {
 		return nil
 	}
 
-	run := func(what string, work func(progress func(string)) error) {
+	run := func(what string, work func(progress func(name string, done int64)) error) {
 		if busy {
+			say("A transfer is running; wait for it to finish.")
+
 			return
 		}
 
@@ -138,9 +154,27 @@ func showFiles(title string, client *sshconn.Client) {
 		say(what + "...")
 
 		go func() {
-			err := work(func(text string) { onMain(func() { say(what + ": " + text) }) })
+			var last time.Time
+
+			err := work(func(name string, done int64) {
+				if time.Since(last) < 200*time.Millisecond {
+					return
+				}
+
+				last = time.Now()
+
+				onMain(func() {
+					if ctx.Err() == nil {
+						say(fmt.Sprintf("%s: %s, %s", what, name, size(done)))
+					}
+				})
+			})
 
 			onMain(func() {
+				if ctx.Err() != nil {
+					return
+				}
+
 				busy = false
 
 				if err != nil {
@@ -150,7 +184,7 @@ func showFiles(title string, client *sshconn.Client) {
 					return
 				}
 
-				open(dir)
+				p.open(dir)
 				say(what + " finished")
 				announce(what + " finished")
 			})
@@ -159,56 +193,44 @@ func showFiles(title string, client *sshconn.Client) {
 
 	download := func() {
 		e := selected()
-		if e == nil || e.IsDir() {
-			say("Choose a file to download; folders are not transferred yet.")
+		if e == nil {
+			say("Choose what to download first.")
 
 			return
 		}
 
-		dlg := iup.FileDlg().SetAttributes("DIALOGTYPE=SAVE, NOCHANGEDIR=YES").SetAttribute("TITLE", "Download to").SetAttribute("FILE", e.Name())
-		defer iup.Destroy(dlg)
+		var local string
 
-		iup.Popup(dlg, iup.CENTERPARENT, iup.CENTERPARENT)
+		if e.IsDir() {
+			if local = chooseFolder("Download " + e.Name() + " into"); local != "" {
+				local = filepath.Join(local, e.Name())
+			}
+		} else {
+			dlg := iup.FileDlg().SetAttributes("DIALOGTYPE=SAVE, NOCHANGEDIR=YES").SetAttribute("TITLE", "Download to").SetAttribute("FILE", e.Name())
+			iup.SetAttributeHandle(dlg, "PARENTDIALOG", iup.GetHandle("dlg"))
 
-		if dlg.GetInt("STATUS") == -1 {
-			return
+			defer iup.Destroy(dlg)
+
+			iup.Popup(dlg, iup.CENTERPARENT, iup.CENTERPARENT)
+
+			if dlg.GetInt("STATUS") != -1 {
+				local = iup.GetAttribute(dlg, "VALUE")
+			}
 		}
 
-		local, remote := iup.GetAttribute(dlg, "VALUE"), path.Join(dir, e.Name())
-
-		run("Download of "+e.Name(), func(progress func(string)) error {
-			src, err := files.Open(remote)
-			if err != nil {
-				return err
-			}
-
-			defer src.Close()
-
-			dst, err := os.Create(local)
-			if err != nil {
-				return err
-			}
-
-			if err := transfer(dst, src, e.Size(), progress); err != nil {
-				dst.Close()
-
-				return err
-			}
-
-			return dst.Close()
-		})
-	}
-
-	upload := func() {
-		local := chooseFile("Upload a file", "")
 		if local == "" {
 			return
 		}
 
-		info, err := os.Stat(local)
-		if err != nil || info.IsDir() {
-			say("Choose a file to upload; folders are not transferred yet.")
+		remote := path.Join(dir, e.Name())
 
+		run("Download of "+e.Name(), func(progress func(string, int64)) error {
+			return sshconn.Download(ctx, files, remote, local, progress)
+		})
+	}
+
+	upload := func(local string) {
+		if local == "" {
 			return
 		}
 
@@ -219,51 +241,29 @@ func showFiles(title string, client *sshconn.Client) {
 			return
 		}
 
-		run("Upload of "+filepath.Base(local), func(progress func(string)) error {
-			src, err := os.Open(local)
-			if err != nil {
-				return err
-			}
-
-			defer src.Close()
-
-			dst, err := files.Create(remote)
-			if err != nil {
-				return err
-			}
-
-			if err := transfer(dst, src, info.Size(), progress); err != nil {
-				dst.Close()
-
-				return err
-			}
-
-			return dst.Close()
+		run("Upload of "+filepath.Base(local), func(progress func(string, int64)) error {
+			return sshconn.Upload(ctx, files, local, remote, progress)
 		})
 	}
 
 	remove := func() {
 		e := selected()
-		if e == nil || iup.Alarm("Delete", "Delete "+e.Name()+" on the remote host?", "Cancel", "Delete", "") != 2 {
+		if e == nil {
+			return
+		}
+
+		question := "Delete " + e.Name() + " on the remote host?"
+		if e.IsDir() {
+			question = "Delete the folder " + e.Name() + " and everything in it on the remote host?"
+		}
+
+		if iup.Alarm("Delete", question, "Cancel", "Delete", "") != 2 {
 			return
 		}
 
 		target := path.Join(dir, e.Name())
 
-		var err error
-		if e.IsDir() {
-			err = files.RemoveDirectory(target)
-		} else {
-			err = files.Remove(target)
-		}
-
-		if err != nil {
-			say(err.Error())
-
-			return
-		}
-
-		open(dir)
+		run("Deleting "+e.Name(), func(func(string, int64)) error { return sshconn.Remove(files, target) })
 	}
 
 	folder := func() {
@@ -278,21 +278,73 @@ func showFiles(title string, client *sshconn.Client) {
 			return
 		}
 
-		open(dir)
+		p.open(dir)
+	}
+
+	rename := func() {
+		e := selected()
+		if e == nil {
+			return
+		}
+
+		name, ok := askText("Rename", "New name of "+e.Name(), false)
+		if name = strings.TrimSpace(name); !ok || name == "" || name == e.Name() {
+			return
+		}
+
+		if err := files.Rename(path.Join(dir, e.Name()), path.Join(dir, name)); err != nil {
+			say(err.Error())
+
+			return
+		}
+
+		p.open(dir)
+	}
+
+	actions := func() {
+		entries := []iup.Ihandle{
+			item("Refresh", func() { p.open(dir) }),
+			item("Download...", download),
+			item("Upload a file...", func() { upload(chooseFile("Upload a file", "")) }),
+			item("Upload a folder...", func() { upload(chooseFolder("Upload a folder")) }),
+			iup.Separator(),
+			item("New folder...", folder),
+			item("Rename...", rename),
+			item("Delete", remove),
+		}
+
+		if selected() == nil {
+			for _, i := range []int{1, 6, 7} {
+				entries[i].SetAttribute("ACTIVE", "NO")
+			}
+		}
+
+		popup(entries)
 	}
 
 	list.SetCallback("DBLCLICK_CB", iup.DblclickFunc(func(iup.Ihandle, int, string) int {
 		if e := selected(); e != nil && (e.IsDir() || e.Mode()&os.ModeSymlink != 0) {
-			open(path.Join(dir, e.Name()))
+			p.open(path.Join(dir, e.Name()))
 		} else if e != nil {
 			download()
 		}
 
 		return iup.DEFAULT
 	}))
+	list.SetCallback("BUTTON_CB", iup.ButtonFunc(func(_ iup.Ihandle, button, pressed, x, y int, _ string) int {
+		if button == iup.BUTTON3 && pressed == 0 {
+			if pos := iup.ConvertXYToPos(list, x, y); pos >= 1 {
+				list.SetAttribute("VALUE", pos)
+			}
+
+			actions()
+		}
+
+		return iup.DEFAULT
+	}))
 	where.SetCallback("K_ANY", iup.KAnyFunc(func(_ iup.Ihandle, key int) int {
 		if key == iup.K_CR {
-			open(strings.TrimSpace(iup.GetAttribute(where, "VALUE")))
+			p.open(strings.TrimSpace(iup.GetAttribute(where, "VALUE")))
 
 			return iup.IGNORE
 		}
@@ -300,45 +352,69 @@ func showFiles(title string, client *sshconn.Client) {
 		return iup.CONTINUE
 	}))
 
+	p.follow = iup.Toggle("Follow").SetAttribute("TIP", "Show the folder the terminal is in; the remote shell has to report it (OSC 7)")
+
+	top := iup.Hbox(
+		where,
+		button("Up", func() { p.open(path.Dir(dir)) }).SetAttribute("TIP", "The folder that contains this one"),
+	).SetAttributes("NGAP=4, ALIGNMENT=ACENTER")
+
 	bar := iup.Hbox(
-		button("Up", func() { open(path.Dir(dir)) }).SetAttribute("TIP", "The folder that contains this one"),
-		button("Go", func() { open(strings.TrimSpace(iup.GetAttribute(where, "VALUE"))) }).SetAttribute("TIP", "Open the folder typed on the left"),
-		button("Refresh", func() { open(dir) }),
+		button("Actions", actions).SetAttribute("TIP", "Download, upload, new folder, rename, delete (also a right click in the list)"),
+		p.follow,
 		iup.Fill(),
-		button("Download...", download).SetAttribute("TIP", "Copy the chosen file to this computer (a double click does the same)"),
-		button("Upload...", upload).SetAttribute("TIP", "Copy a file from this computer into this folder"),
-		button("New folder", folder),
-		button("Delete", remove),
+		button("Close", closed).SetAttribute("TIP", "Close the file pane; a running transfer is stopped"),
 	).SetAttributes("NGAP=6, ALIGNMENT=ACENTER")
 
-	dlg := iup.Dialog(iup.Vbox(where, bar, list, status).SetAttributes("NMARGIN=10x10, NGAP=8"))
-	dlg.SetAttribute("TITLE", "Files on "+title)
-	dlg.SetAttributes("MINBOX=NO, SHRINK=YES")
-	iup.SetAttributeHandle(dlg, "PARENTDIALOG", iup.GetHandle("dlg"))
-	dlg.SetCallback("CLOSE_CB", iup.CloseFunc(func(iup.Ihandle) int {
-		if busy {
-			say("A transfer is running; wait for it to finish.")
+	p.box = iup.Vbox(top, bar, list, status).SetAttributes("NMARGIN=6x6, NGAP=6")
+	p.open(dir)
 
-			return iup.IGNORE
-		}
-
-		closeFiles(files, dlg)
-
-		return iup.IGNORE
-	}))
-
-	open(dir)
-	trackFocus(dlg)
-	iup.ShowXY(dlg, iup.CENTERPARENT, iup.CENTERPARENT)
+	return p, nil
 }
 
-func closeFiles(files *sftp.Client, dlg iup.Ihandle) {
-	iup.Hide(dlg)
+func (t *streamTab) toggleFiles() {
+	split := t.view
 
-	if focused == dlg {
-		focused = 0
+	closePane := func() {
+		if t.pane == nil {
+			return
+		}
+
+		t.pane.shut()
+		iup.Destroy(t.pane.box)
+		t.pane = nil
+
+		split.SetAttribute("BARSIZE", 0)
+		split.SetAttribute("VALUE", 1000)
+		iup.Refresh(split)
+		iup.SetFocus(t.term)
 	}
 
-	files.Close()
-	onMain(func() { iup.Destroy(dlg) })
+	if t.pane != nil {
+		closePane()
+
+		return
+	}
+
+	client := t.remote()
+	if client == nil {
+		iup.GetHandle("status").SetAttribute("TITLE", "The session is not connected.")
+
+		return
+	}
+
+	pane, err := newFilePane(t.title, client, iup.GetAttribute(t.term, "CURRENTDIR"), closePane)
+	if err != nil {
+		iup.MessageError(iup.GetHandle("dlg"), "The host does not offer file transfer: "+err.Error())
+
+		return
+	}
+
+	t.pane = pane
+
+	iup.Append(t.holder, pane.box)
+	iup.Map(pane.box)
+	split.SetAttribute("BARSIZE", 5)
+	split.SetAttribute("VALUE", 600)
+	iup.Refresh(split)
 }

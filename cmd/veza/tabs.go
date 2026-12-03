@@ -29,6 +29,8 @@ type session struct {
 	facts   func() [][2]string
 	remote  func() *sshconn.Client
 	play    func(name string)
+	focus   iup.Ihandle
+	files   func()
 	act     func(i int)
 
 	alerts       bool
@@ -162,16 +164,20 @@ func addSession(s *session) {
 	pos := len(sessions)
 	sessions = append(sessions, s)
 
+	if s.focus == 0 {
+		s.focus = s.view
+	}
+
 	iup.Append(tabs, s.view)
 
 	if iup.GetAttribute(tabs, "WID") != "" {
-		fill(s.view)
+		fill(s.focus)
 		iup.Map(s.view)
 		iup.Refresh(iup.GetDialog(tabs))
 	}
 
-	if iup.GetClassName(s.view) == "terminal" {
-		s.view.SetCallback("RIGHTCLICK_CB", iup.TerminalRightClickFunc(func(term iup.Ihandle, _, _ int) int {
+	if iup.GetClassName(s.focus) == "terminal" {
+		s.focus.SetCallback("RIGHTCLICK_CB", iup.TerminalRightClickFunc(func(term iup.Ihandle, _, _ int) int {
 			entries := []iup.Ihandle{
 				item("Copy", func() { term.SetAttribute("CLIPBOARD", "COPY") }),
 				item("Paste", func() { term.SetAttribute("CLIPBOARD", "PASTE") }),
@@ -192,7 +198,7 @@ func addSession(s *session) {
 	iup.SetAttributeId(tabs, "TABTITLE", pos, tabTitle(s))
 	iup.SetAttributeId(tabs, "TABIMAGE", pos, icon(s.icon))
 	tabs.SetAttribute("VALUEPOS", pos)
-	iup.SetFocus(s.view)
+	iup.SetFocus(s.focus)
 
 	updateStatus()
 }
@@ -401,8 +407,8 @@ func sessionEntries(s *session) []iup.Ihandle {
 		entries = append(entries, iup.Separator())
 	}
 
-	if iup.GetClassName(s.view) == "terminal" {
-		entries = append(entries, item("Find...", func() { showFind(s.view) }))
+	if iup.GetClassName(s.focus) == "terminal" {
+		entries = append(entries, item("Find...", func() { showFind(s.focus) }))
 	}
 
 	if s.alerts {
@@ -424,14 +430,8 @@ func sessionEntries(s *session) []iup.Ihandle {
 		}
 	}
 
-	if s.remote != nil {
-		entries = append(entries, item("Files...", func() {
-			if client := s.remote(); client != nil {
-				showFiles(s.title, client)
-			} else {
-				iup.GetHandle("status").SetAttribute("TITLE", "The session is not connected.")
-			}
-		}))
+	if s.files != nil {
+		entries = append(entries, item("Files", s.files))
 	}
 
 	entries = append(entries, item("Duplicate", func() {

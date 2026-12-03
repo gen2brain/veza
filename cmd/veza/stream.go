@@ -51,6 +51,9 @@ type streamTab struct {
 	connected atomic.Bool
 	log       *termlog.Writer
 
+	pane   *filePane
+	holder iup.Ihandle
+
 	taps  []*script.Tap
 	ctx   context.Context
 	ready chan error
@@ -110,6 +113,28 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 		t.onConnect = options.node.Script
 	}
 	t.remote = options.remote
+
+	if options.remote != nil && !options.background {
+		t.holder = iup.Vbox()
+		t.view = iup.Split(term, t.holder).SetAttributes("ORIENTATION=VERTICAL, VALUE=1000, BARSIZE=0, AUTOHIDE=YES")
+		t.focus = term
+		t.files = t.toggleFiles
+		t.close = func() {
+			if t.pane != nil {
+				t.pane.shut()
+			}
+
+			t.stop()
+		}
+
+		term.SetCallback("DIRCHANGED_CB", iup.TerminalDirChangedFunc(func(_ iup.Ihandle, dir string) int {
+			if t.pane != nil {
+				t.pane.track(dir)
+			}
+
+			return iup.DEFAULT
+		}))
+	}
 	t.facts = func() [][2]string {
 		var rows [][2]string
 

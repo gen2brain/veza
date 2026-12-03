@@ -100,7 +100,7 @@ func reveal(s *session) {
 
 	if pos := position(s); pos >= 0 {
 		iup.GetHandle("tabs").SetAttribute("VALUEPOS", pos)
-		iup.SetFocus(s.view)
+		iup.SetFocus(s.focus)
 		updateStatus()
 	}
 }
