@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/gen2brain/iup-go/iup"
+	"github.com/gen2brain/jpegn"
 	"github.com/gen2brain/rfb"
 
 	"github.com/gen2brain/veza/internal/store"
@@ -195,6 +197,9 @@ func (t *vncTab) input(f func(c *rfb.Conn)) {
 
 func (t *vncTab) run(ctx context.Context, n *store.Node, hops []*store.Node, known, address, userName string) int {
 	cfg := &rfb.Config{
+		JPEG: func(data []byte) (image.Image, error) {
+			return jpegn.Decode(bytes.NewReader(data), &jpegn.Options{ToRGBA: true})
+		},
 		User: userName,
 		Password: func() (string, error) {
 			return t.password(func() (string, error) { return nodePassword(n, strings.TrimPrefix(userName+"@"+address, "@")) })
