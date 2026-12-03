@@ -176,6 +176,19 @@ func openRDP(n *store.Node) {
 		t.input(func(c *rdp.Client) {
 			w, h := c.DesktopSize()
 			rows = append(rows, [2]string{"Desktop", fmt.Sprintf("%d x %d", w, h)}, [2]string{"Certificate", spaced(c.ServerCertFingerprint())})
+
+			switch {
+			case c.GFXActive() && h264Frames.Load() > 0:
+				rows = append(rows, [2]string{"Graphics", fmt.Sprintf("pipeline, %d H.264 frames", h264Frames.Load())})
+			case c.GFXActive():
+				rows = append(rows, [2]string{"Graphics", "pipeline"})
+			default:
+				rows = append(rows, [2]string{"Graphics", "bitmaps"})
+			}
+
+			if missing := c.GFXUnsupported(); len(missing) > 0 {
+				rows = append(rows, [2]string{"Not decoded", fmt.Sprint(missing)})
+			}
 		})
 
 		if len(hops) > 0 {
@@ -310,6 +323,10 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 		t.say("Connecting to " + address + " through " + hops[len(hops)-1].Name + "...")
 	}
 
+	comp := rdp.NewCompositor()
+	comp.OnFrame = func(dirty image.Rectangle) { t.drawFrame(comp, dirty) }
+	options = append(options, rdp.WithGFX(comp, rdp.GFXOptions{}))
+
 	c := rdp.NewClient(address, domain, userName, "", options...)
 	c.OnBitmap = func(rects []bitmap.Rect) { t.paint(c, rects) }
 	c.OnPointer = func(p *rdp.Pointer) {
@@ -380,6 +397,32 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 	}
 
 	return displayEnded
+}
+
+func (t *rdpTab) drawFrame(comp *rdp.Compositor, dirty image.Rectangle) {
+	pix, w, h := comp.Picture()
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if w != t.width || h != t.height || t.pixels == nil {
+		t.width, t.height = w, h
+		t.pixels = make([]byte, w*h*4)
+		dirty = image.Rect(0, 0, w, h)
+	}
+
+	dirty = dirty.Intersect(image.Rect(0, 0, w, h))
+
+	for y := dirty.Min.Y; y < dirty.Max.Y; y++ {
+		src := pix[(y*w+dirty.Min.X)*4 : (y*w+dirty.Max.X)*4]
+		dst := t.pixels[(y*w+dirty.Min.X)*4 : (y*w+dirty.Max.X)*4]
+
+		for x := 0; x < len(dst); x += 4 {
+			dst[x], dst[x+1], dst[x+2] = src[x+2], src[x+1], src[x]
+		}
+	}
+
+	t.dirty = t.dirty.Union(dirty)
 }
 
 func (t *rdpTab) paint(c *rdp.Client, rects []bitmap.Rect) {
