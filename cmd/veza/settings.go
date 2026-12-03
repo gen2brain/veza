@@ -163,6 +163,8 @@ func showSettings() {
 	appearance := dropdown(prefs.Appearances, settings.Appearance)
 	startShell := toggle(settings.StartShell)
 	confirmClose := toggle(settings.ConfirmClose)
+	trayIcon := toggle(settings.Tray)
+	closeToTray := toggle(settings.CloseToTray)
 
 	font := iup.Text().SetAttributes("VISIBLECOLUMNS=16").SetAttribute("VALUE", settings.Font).SetAttribute("CUEBANNER", "Monospace")
 	fontSize := number(settings.FontSize, 5, 72)
@@ -212,6 +214,7 @@ func showSettings() {
 	pages := []page{
 		{"General", "How the application starts and looks.", iup.Vbox(
 			frame("Window", "Appearance", appearance, "Local shell at start", startShell, "Ask before closing sessions", confirmClose),
+			frame("Notification area", "Show an icon", trayIcon, "Keep running when the window is closed", closeToTray),
 		).SetAttributes("GAP=10")},
 		{"Terminal", "Font, history and cursor of every terminal.", iup.Vbox(
 			frame("Text", "Font", font, "Size", fontSize, "History lines", scrollback),
@@ -256,6 +259,8 @@ func showSettings() {
 		next.Appearance = picked(appearance, prefs.Appearances)
 		next.StartShell = isOn(startShell)
 		next.ConfirmClose = isOn(confirmClose)
+		next.Tray = isOn(trayIcon)
+		next.CloseToTray = isOn(closeToTray)
 		next.Font = strings.TrimSpace(iup.GetAttribute(font, "VALUE"))
 		next.FontSize, _ = strconv.Atoi(iup.GetAttribute(fontSize, "VALUE"))
 		next.Scrollback, _ = strconv.Atoi(iup.GetAttribute(scrollback, "VALUE"))
@@ -304,6 +309,13 @@ func showSettings() {
 	}
 
 	iup.SetGlobal("APPEARANCE", strings.ToUpper(settings.Appearance))
+	retint()
+
+	if settings.Tray {
+		addTray()
+	} else {
+		removeTray()
+	}
 
 	for _, s := range sessions {
 		if iup.GetClassName(s.view) == "terminal" {

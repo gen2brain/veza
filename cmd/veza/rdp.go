@@ -165,6 +165,7 @@ func openRDP(n *store.Node) {
 	t := &rdpTab{display: newDisplay(n.Name, "Connecting to "+address+"..."), cancel: cancel}
 	canvas := t.canvas
 	t.close = t.stop
+	t.icon = "window"
 	t.locked = resolved.ViewOnly == store.On
 	t.actions = []action{{"View only on or off", func() { t.locked = !t.locked }}, {"Send Ctrl+Alt+Del", func() {
 		t.control(func(c *rdp.Client) {

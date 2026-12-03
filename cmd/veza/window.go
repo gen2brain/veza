@@ -34,15 +34,15 @@ func mainDialog() iup.Ihandle {
 	}))
 
 	toolbar := iup.Hbox(
-		button("New connection", func() { newNode(false) }),
-		button("New group", func() { newNode(true) }),
+		withIcon(button("New connection", func() { newNode(false) }), "add"),
+		withIcon(button("New group", func() { newNode(true) }), "group"),
 		iup.Label("").SetAttribute("SEPARATOR", "VERTICAL"),
-		button("Connect", func() { connect(selectedNode()) }),
-		button("Local shell", func() { openShell("Shell", "") }),
+		withIcon(button("Connect", func() { connect(selectedNode()) }), "connect"),
+		withIcon(button("Local shell", func() { openShell("Shell", "") }), "prompt"),
 		iup.Label("").SetAttribute("SEPARATOR", "VERTICAL"),
 		quickConnect(),
 		iup.Fill(),
-		button("Preferences", showSettings),
+		withIcon(button("Preferences", showSettings), "settings"),
 	).SetAttributes("NMARGIN=8x6, NGAP=6, ALIGNMENT=ACENTER")
 
 	panes := iup.Split(tree, tabs).SetAttributes("ORIENTATION=VERTICAL, VALUE=220, MINMAX=100:500").SetHandle("split")
@@ -50,13 +50,18 @@ func mainDialog() iup.Ihandle {
 	status := iup.Label("").SetAttributes("EXPAND=HORIZONTAL, PADDING=8x4").SetHandle("status")
 
 	dlg := iup.Dialog(iup.Vbox(toolbar, panes, status).SetAttributes("NGAP=2")).SetHandle("dlg")
-	dlg.SetAttributes("TITLE=veza, SHRINK=YES")
+	dlg.SetAttributes("TITLE=veza, SHRINK=YES, ICON=appicon")
+	dlg.SetCallback("APPEARANCECHANGED_CB", iup.AppearanceChangedFunc(func(iup.Ihandle, int) int {
+		retint()
+
+		return iup.DEFAULT
+	}))
 
 	return dlg
 }
 
 func button(title string, action func()) iup.Ihandle {
-	b := iup.Button(title).SetAttributes("PADDING=6x3, CANFOCUS=NO")
+	b := iup.Button(title).SetAttributes("PADDING=6x3, CANFOCUS=NO, IMAGEPOSITION=LEFT, SPACING=6")
 	b.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int {
 		action()
 

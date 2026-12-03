@@ -38,7 +38,7 @@ type display struct {
 
 func newDisplay(title, message string) *display {
 	canvas := iup.Canvas().SetAttributes("EXPAND=YES, BORDER=NO, CANFOCUS=YES")
-	d := &display{session: &session{title: title, view: canvas}, canvas: canvas, message: message}
+	d := &display{session: &session{title: title, view: canvas, icon: "monitor"}, canvas: canvas, message: message}
 
 	d.frame = func(f func(pix []byte, width, height int)) {
 		d.mu.Lock()

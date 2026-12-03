@@ -28,6 +28,8 @@ func fillTree() {
 	if id := treeID(selected); id >= 0 {
 		tree.SetAttribute("VALUE", id)
 	}
+
+	trayMenu()
 }
 
 func addChildren(tree iup.Ihandle, parent *store.Node, parentID int) {
@@ -46,6 +48,13 @@ func addChildren(tree iup.Ihandle, parent *store.Node, parentID int) {
 		}
 
 		last = tree.GetInt("LASTADDNODE")
+
+		if n.Kind == store.Group {
+			iup.SetAttributeId(tree, "IMAGE", last, icon("folder"))
+			iup.SetAttributeId(tree, "IMAGEEXPANDED", last, icon("folder"))
+		} else {
+			iup.SetAttributeId(tree, "IMAGE", last, nodeIcon(n.Resolve().Protocol))
+		}
 
 		treeNext++
 		treeNodes[treeNext] = n

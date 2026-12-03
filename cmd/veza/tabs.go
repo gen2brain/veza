@@ -20,6 +20,7 @@ type session struct {
 	cluster string
 	typeIn  func(data []byte)
 	actions []action
+	icon    string
 	macros  []store.Macro
 	lookup  subst.Lookup
 }
@@ -79,7 +80,7 @@ func openShell(title, command string) {
 		return
 	}
 
-	s := &session{title: title, view: term}
+	s := &session{title: title, view: term, icon: "prompt"}
 
 	term.SetCallback("TITLECHANGED_CB", iup.TerminalTitleChangedFunc(func(_ iup.Ihandle, text string) int {
 		if text != "" {
@@ -135,6 +136,7 @@ func addSession(s *session) {
 	}
 
 	iup.SetAttributeId(tabs, "TABTITLE", pos, tabTitle(s))
+	iup.SetAttributeId(tabs, "TABIMAGE", pos, icon(s.icon))
 	tabs.SetAttribute("VALUEPOS", pos)
 	iup.SetFocus(s.view)
 

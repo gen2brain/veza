@@ -61,15 +61,24 @@ func main() {
 
 	iup.SetGlobal("APPEARANCE", strings.ToUpper(settings.Appearance))
 
+	loadAppIcon()
+
 	dlg := mainDialog()
 	initMainLoop(dlg)
 	dlg.SetCallback("CLOSE_CB", iup.CloseFunc(func(iup.Ihandle) int {
+		if inTray() {
+			hideWindow()
+
+			return iup.IGNORE
+		}
+
 		if settings.ConfirmClose && len(sessions) > 1 &&
 			iup.Alarm(appName, fmt.Sprintf("Close %d open sessions?", len(sessions)), "Close", "Cancel", "") != 1 {
 			return iup.IGNORE
 		}
 
 		closeSessions()
+		removeTray()
 
 		return iup.CLOSE
 	}))
@@ -80,6 +89,7 @@ func main() {
 
 	iup.Show(dlg)
 	fillTree()
+	addTray()
 
 	if len(sessions) > 0 {
 		iup.SetFocus(sessions[len(sessions)-1].view)

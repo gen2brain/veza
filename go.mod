@@ -36,6 +36,9 @@ require github.com/gen2brain/rdp v0.0.0
 
 replace github.com/gen2brain/rdp => ../rdp
 
-require github.com/gen2brain/rfb v0.0.0
+require (
+	github.com/gen2brain/folio v0.3.2
+	github.com/gen2brain/rfb v0.0.0
+)
 
 replace github.com/gen2brain/rfb => ../rfb

@@ -69,7 +69,7 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 
 	ctx, cancel := context.WithCancel(context.Background())
 
-	t := &streamTab{session: &session{title: title, view: term}, term: term, cancel: cancel, input: make(chan func(stream), inputQueue), wake: make(chan struct{}, 1)}
+	t := &streamTab{session: &session{title: title, view: term, icon: "terminal"}, term: term, cancel: cancel, input: make(chan func(stream), inputQueue), wake: make(chan struct{}, 1)}
 	t.room = sync.NewCond(&t.mu)
 	t.close = t.stop
 	t.cluster = options.cluster
