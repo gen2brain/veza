@@ -38,10 +38,10 @@ func TestResolve(t *testing.T) {
 	_, n := sample(t)
 
 	for name, want := range map[string]Settings{
-		"web":    {Protocol: "ssh", Host: "web.example", Port: 22, User: "admin", Agent: On, Password: Ask},
-		"switch": {Protocol: "telnet", Host: "10.0.0.2", Port: 2323, User: "admin", Agent: On, Password: Ask},
-		"win":    {Protocol: "rdp", Host: "win.example", Port: 3389, User: "milan", Agent: On, Password: Ask},
-		"old":    {Protocol: "telnet", Port: 2323, User: "admin", Agent: On, Password: Ask},
+		"web":    {Protocol: "ssh", Host: "web.example", Port: 22, User: "admin", Agent: On, Password: Ask, Legacy: Off},
+		"switch": {Protocol: "telnet", Host: "10.0.0.2", Port: 2323, User: "admin", Agent: On, Password: Ask, Legacy: Off},
+		"win":    {Protocol: "rdp", Host: "win.example", Port: 3389, User: "milan", Agent: On, Password: Ask, Legacy: Off},
+		"old":    {Protocol: "telnet", Port: 2323, User: "admin", Agent: On, Password: Ask, Legacy: Off},
 	} {
 		if got := n[name].Resolve(); got != want {
 			t.Errorf("%s: %+v, want %+v", name, got, want)

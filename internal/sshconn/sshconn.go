@@ -40,6 +40,8 @@ type Config struct {
 	HostKeys *HostKeys
 	// Via is an open connection to dial through.
 	Via *Client
+	// Legacy also offers the old key exchanges, ciphers, MACs and host key types that old devices need.
+	Legacy bool
 }
 
 // Client is an open connection.
@@ -148,6 +150,17 @@ func Dial(ctx context.Context, cfg *Config) (*Client, error) {
 		User:              cfg.User,
 		HostKeyCallback:   cfg.HostKeys.check,
 		HostKeyAlgorithms: cfg.HostKeys.algorithms(address, conn.RemoteAddr()),
+	}
+
+	if cfg.Legacy {
+		modern, old := ssh.SupportedAlgorithms(), ssh.InsecureAlgorithms()
+		config.KeyExchanges = append(modern.KeyExchanges, old.KeyExchanges...)
+		config.Ciphers = append(modern.Ciphers, old.Ciphers...)
+		config.MACs = append(modern.MACs, old.MACs...)
+
+		if config.HostKeyAlgorithms == nil {
+			config.HostKeyAlgorithms = append(modern.HostKeys, old.HostKeys...)
+		}
 	}
 
 	if cfg.Banner != nil {

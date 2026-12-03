@@ -28,6 +28,7 @@ type server struct {
 	hostKey  ssh.Signer
 	userKey  ssh.PublicKey
 	requests atomic.Int32
+	legacy   atomic.Bool
 
 	mu      sync.Mutex
 	started []string
@@ -103,6 +104,12 @@ func (s *server) config() *ssh.ServerConfig {
 		BannerCallback: func(ssh.ConnMetadata) string { return "welcome to the test server\n" },
 	}
 	config.AddHostKey(s.hostKey)
+
+	if s.legacy.Load() {
+		config.KeyExchanges = []string{ssh.InsecureKeyExchangeDH1SHA1}
+		config.Ciphers = []string{ssh.InsecureCipherAES128CBC}
+		config.MACs = []string{ssh.HMACSHA1}
+	}
 
 	return config
 }
@@ -575,4 +582,37 @@ func TestVia(t *testing.T) {
 	if _, err := Dial(ctx, &closed); err == nil {
 		t.Error("dialed through a closed connection")
 	}
+}
+
+func TestLegacy(t *testing.T) {
+	s := startServer(t, nil)
+	s.legacy.Store(true)
+
+	cfg, _, _ := s.config2(t)
+	cfg.Password = func() (string, error) { return "secret", nil }
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if c, err := Dial(ctx, cfg); err == nil {
+		c.Close()
+		t.Fatal("connected to an old device without the legacy algorithms")
+	}
+
+	cfg.Legacy = true
+	c := dial(t, cfg)
+
+	shell, err := c.Shell("vt100", 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shell.Close()
+
+	until(t, bufio.NewReader(shell), "ready")
+
+	modern := startServer(t, nil)
+	other, _, _ := modern.config2(t)
+	other.Password = cfg.Password
+	other.Legacy = true
+	dial(t, other)
 }

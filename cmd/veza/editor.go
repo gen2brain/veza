@@ -1,11 +1,15 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/gen2brain/iup-go/iup"
+	"github.com/gen2brain/secret"
 
 	"github.com/gen2brain/veza/internal/store"
 )
@@ -66,7 +70,9 @@ func editNode(n, parent *store.Node) bool {
 
 	browse := iup.Button("...").SetAttributes("PADDING=6x2")
 	browse.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int {
-		if file := chooseFile("Private key"); file != "" {
+		home, _ := os.UserHomeDir()
+
+		if file := chooseFile("Private key", filepath.Join(home, ".ssh")); file != "" {
 			key.SetAttribute("VALUE", file)
 		}
 
@@ -107,6 +113,8 @@ func editNode(n, parent *store.Node) bool {
 		}
 	}
 
+	legacy := choice(n.Legacy, "Inherited ("+inherited.Legacy+")", store.On, "Offer old algorithms", store.Off, "Modern algorithms only")
+
 	pairs := []any{"Name", name, "Protocol", protocol}
 	if !group {
 		pairs = append(pairs, "Host", host)
@@ -114,7 +122,7 @@ func editNode(n, parent *store.Node) bool {
 
 	pairs = append(pairs, "Port", port, "User", user,
 		"Private key", iup.Hbox(key, browse).SetAttributes("NGAP=4, ALIGNMENT=ACENTER"),
-		"Agent", agent.list, "Password", mode.list, "", password, "Jump host", jump)
+		"Agent", agent.list, "Password", mode.list, "", password, "Jump host", jump, "Old devices", legacy.list)
 
 	accepted := false
 
@@ -166,6 +174,7 @@ func editNode(n, parent *store.Node) bool {
 		n.User = strings.TrimSpace(iup.GetAttribute(user, "VALUE"))
 		n.Key = strings.TrimSpace(iup.GetAttribute(key, "VALUE"))
 		n.Agent = agent.value()
+		n.Legacy = legacy.value()
 
 		if v := jump.GetInt("VALUE"); v >= 1 && v <= len(jumpIDs) {
 			n.Jump = jumpIDs[v-1]
@@ -182,7 +191,7 @@ func editNode(n, parent *store.Node) bool {
 		case n.Password == store.Keyring && typed != "":
 			if err := savePassword(n.ID, typed); err != nil {
 				n.Password = was
-				iup.MessageError(iup.GetHandle("dlg"), "The password was not saved: "+err.Error())
+				iup.MessageError(iup.GetHandle("dlg"), keyringError(err))
 			}
 		case n.Password == store.Keyring && was != store.Keyring:
 			n.Password = was
@@ -235,8 +244,13 @@ func jumpName(id string) string {
 	return "none"
 }
 
-func chooseFile(title string) string {
-	dlg := iup.FileDlg().SetAttributes("DIALOGTYPE=OPEN").SetAttribute("TITLE", title)
+func chooseFile(title, directory string) string {
+	dlg := iup.FileDlg().SetAttributes("DIALOGTYPE=OPEN, SHOWHIDDEN=YES, NOCHANGEDIR=YES").SetAttribute("TITLE", title)
+
+	if info, err := os.Stat(directory); err == nil && info.IsDir() {
+		dlg.SetAttribute("DIRECTORY", directory)
+	}
+
 	iup.SetAttributeHandle(dlg, "PARENTDIALOG", iup.GetHandle("dlg"))
 	defer iup.Destroy(dlg)
 
@@ -247,4 +261,16 @@ func chooseFile(title string) string {
 	}
 
 	return iup.GetAttribute(dlg, "VALUE")
+}
+
+func keyringError(err error) string {
+	if errors.Is(err, secret.ErrUnsupported) {
+		return "This system has no keyring service, so the password was not saved. It will be asked for when connecting."
+	}
+
+	if errors.Is(err, secret.ErrLocked) {
+		return "The keyring is locked, so the password was not saved."
+	}
+
+	return "The password was not saved: " + err.Error()
 }

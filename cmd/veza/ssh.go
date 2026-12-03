@@ -73,11 +73,12 @@ func sshConfig(n *store.Node, via *sshconn.Client) *sshconn.Config {
 	}
 
 	cfg := &sshconn.Config{
-		Host:  settings.Host,
-		Port:  settings.Port,
-		User:  settings.User,
-		Agent: settings.Agent == store.On,
-		Via:   via,
+		Host:   settings.Host,
+		Port:   settings.Port,
+		User:   settings.User,
+		Agent:  settings.Agent == store.On,
+		Via:    via,
+		Legacy: settings.Legacy == store.On,
 		HostKeys: &sshconn.HostKeys{
 			Path:     filepath.Join(home, ".ssh", "known_hosts"),
 			ReadOnly: []string{"/etc/ssh/ssh_known_hosts"},

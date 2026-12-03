@@ -101,7 +101,7 @@ func addSession(s *session) {
 		iup.Refresh(iup.GetDialog(tabs))
 	}
 
-	iup.SetAttributeId(tabs, "TABTITLE", pos, s.title)
+	iup.SetAttributeId(tabs, "TABTITLE", pos, short(s.title))
 	tabs.SetAttribute("VALUEPOS", pos)
 	iup.SetFocus(s.view)
 
@@ -118,9 +118,22 @@ func position(s *session) int {
 	return -1
 }
 
+const titleLimit = 28
+
+func short(title string) string {
+	r := []rune(title)
+	if len(r) <= titleLimit {
+		return title
+	}
+
+	return string(r[:titleLimit-1]) + "…"
+}
+
 func retitle(s *session) {
 	if pos := position(s); pos >= 0 {
-		iup.SetAttributeId(iup.GetHandle("tabs"), "TABTITLE", pos, s.title)
+		tabs := iup.GetHandle("tabs")
+		iup.SetAttributeId(tabs, "TABTITLE", pos, short(s.title))
+		iup.SetAttributeId(tabs, "TABTIP", pos, s.title)
 	}
 }
 

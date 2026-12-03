@@ -47,6 +47,8 @@ type Settings struct {
 	Password string `json:"password,omitempty"`
 	// Jump is the identifier of the connection to go through, or "none".
 	Jump string `json:"jump,omitempty"`
+	// Legacy is "on" to offer the old algorithms that old devices need, or "off".
+	Legacy string `json:"legacy,omitempty"`
 }
 
 const (
@@ -337,6 +339,14 @@ func (n *Node) Resolve() Settings {
 		if out.Jump == "" {
 			out.Jump = p.Jump
 		}
+
+		if out.Legacy == "" {
+			out.Legacy = p.Legacy
+		}
+	}
+
+	if out.Legacy == "" {
+		out.Legacy = Off
 	}
 
 	if out.Agent == "" {
