@@ -2,10 +2,14 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"image"
 	"net"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -76,6 +80,10 @@ func openVNC(n *store.Node) {
 		rows := [][2]string{{"Encryption", "none (VNC without TLS)"}}
 
 		t.input(func(c *rfb.Conn) {
+			if c.Secure() {
+				rows[0][1] = "TLS"
+			}
+
 			w, h := c.Size()
 			rows = append(rows, [2]string{"Desktop", fmt.Sprintf("%s, %d x %d", c.Name(), w, h)})
 		})
@@ -150,7 +158,9 @@ func openVNC(n *store.Node) {
 
 	addSession(t.session)
 
-	go t.run(ctx, n, hops, address, userName)
+	known := filepath.Join(iup.GetGlobal("CONFIGDIR"), appName, "vnc_hosts.json")
+
+	go t.run(ctx, n, hops, known, address, userName)
 }
 
 func (t *vncTab) control(f func(c *rfb.Conn)) {
@@ -169,10 +179,19 @@ func (t *vncTab) input(f func(c *rfb.Conn)) {
 	}
 }
 
-func (t *vncTab) run(ctx context.Context, n *store.Node, hops []*store.Node, address, userName string) {
+func (t *vncTab) run(ctx context.Context, n *store.Node, hops []*store.Node, known, address, userName string) {
 	cfg := &rfb.Config{
 		User:     userName,
 		Password: func() (string, error) { return nodePassword(n, strings.TrimPrefix(userName+"@"+address, "@")) },
+		TLS: &tls.Config{InsecureSkipVerify: true, VerifyConnection: func(state tls.ConnectionState) error {
+			if len(state.PeerCertificates) == 0 {
+				return errors.New("the server sent no certificate")
+			}
+
+			sum := sha256.Sum256(state.PeerCertificates[0].Raw)
+
+			return trustHost(known, address, hex.EncodeToString(sum[:]))
+		}},
 	}
 
 	if len(hops) > 0 {
