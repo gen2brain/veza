@@ -114,7 +114,7 @@ func frame(title string, pairs ...any) iup.Ihandle {
 	return iup.Frame(iup.Hbox(grid, iup.Fill()).SetAttributes("NMARGIN=10x8")).SetAttribute("TITLE", title)
 }
 
-func settingsBody(pages []page) iup.Ihandle {
+func pagedBody(pages []page, position *int) iup.Ihandle {
 	sidebar := iup.List().SetAttributes("SPACING=4, VISIBLECOLUMNS=10, EXPAND=VERTICAL").
 		SetAttribute("VISIBLELINES", len(pages))
 	title := iup.Label("").SetAttributes("FONTSTYLE=Bold, FONTSIZE=16, EXPAND=HORIZONTAL")
@@ -129,7 +129,7 @@ func settingsBody(pages []page) iup.Ihandle {
 	stack := iup.Zbox(bodies...).SetAttributes("ALIGNMENT=NW, EXPAND=YES")
 
 	show := func(i int) {
-		settingsPage = i
+		*position = i
 		stack.SetAttribute("VALUEPOS", i)
 		title.SetAttribute("TITLE", pages[i].name)
 		summary.SetAttribute("TITLE", pages[i].summary)
@@ -143,12 +143,12 @@ func settingsBody(pages []page) iup.Ihandle {
 		return iup.DEFAULT
 	}))
 
-	if settingsPage >= len(pages) {
-		settingsPage = 0
+	if *position >= len(pages) {
+		*position = 0
 	}
 
-	sidebar.SetAttribute("VALUE", settingsPage+1)
-	show(settingsPage)
+	sidebar.SetAttribute("VALUE", *position+1)
+	show(*position)
 
 	content := iup.Vbox(title, summary, stack).SetAttributes("GAP=8, NMARGIN=12x0, EXPAND=YES")
 
@@ -195,7 +195,7 @@ func showSettings() {
 
 	dlg := iup.Dialog(iup.Vbox(
 		normalizer,
-		settingsBody(pages),
+		pagedBody(pages, &settingsPage),
 		iup.Hbox(iup.Fill(), cancel, save).SetAttributes("GAP=8"),
 	).SetAttributes("NMARGIN=10x10, GAP=10"))
 	dlg.SetAttributes("TITLE=Preferences, MINBOX=NO, MAXBOX=NO, SHRINK=YES")

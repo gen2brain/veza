@@ -14,14 +14,13 @@ import (
 	"github.com/gen2brain/veza/internal/store"
 )
 
-func rows(pairs ...any) iup.Ihandle {
-	cells := make([]iup.Ihandle, 0, len(pairs))
-	for i := 0; i+1 < len(pairs); i += 2 {
-		cells = append(cells, iup.Label(pairs[i].(string)).SetAttributes("ALIGNMENT=ALEFT:ACENTER"), pairs[i+1].(iup.Ihandle))
-	}
+var (
+	editorPage int
+	groupPage  int
+)
 
-	return iup.GridBox(cells...).SetAttributes(
-		"ORIENTATION=HORIZONTAL, NUMDIV=2, GAPLIN=6, GAPCOL=10, ALIGNMENTLIN=ACENTER, SIZECOL=1, SIZELIN=-1")
+func hint(text string) iup.Ihandle {
+	return iup.Label(text).SetAttributes(`FGCOLOR="128 128 128"`)
 }
 
 func editNode(n, parent *store.Node) bool {
@@ -120,47 +119,82 @@ func editNode(n, parent *store.Node) bool {
 		lines = append(lines, f.String())
 	}
 
-	forwards := iup.Text().SetAttributes("MULTILINE=YES, VISIBLECOLUMNS=24, VISIBLELINES=3, EXPAND=HORIZONTAL")
+	forwards := iup.Text().SetAttributes("MULTILINE=YES, VISIBLECOLUMNS=36, VISIBLELINES=6, EXPAND=YES, FONTFACE=Monospace")
 	forwards.SetAttribute("VALUE", strings.Join(lines, "\n"))
-	forwards.SetAttribute("TIP", "One per line, as for ssh:\nL 8080:host:80\nR 2222:localhost:22\nD 1080")
 
 	reconnect := choice(n.Reconnect, "Inherited ("+inherited.Reconnect+")", store.On, "Reconnect by itself", store.Off, "Wait for Enter")
 	logging := choice(n.Log, "Inherited ("+inherited.Log+")", store.On, "Write the session to a file", store.Off, "No log")
 
 	before := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.Before)
 	after := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.After)
-	rules := iup.Text().SetAttributes("MULTILINE=YES, VISIBLECOLUMNS=24, VISIBLELINES=3, EXPAND=HORIZONTAL")
+	rules := iup.Text().SetAttributes("MULTILINE=YES, VISIBLECOLUMNS=36, VISIBLELINES=5, EXPAND=YES, FONTFACE=Monospace")
 	rules.SetAttribute("VALUE", store.FormatExpect(n.Expect))
-	rules.SetAttribute("TIP", "One rule per line: pattern => text to type\nassword: => <PASS>\nVariables: <IP> <PORT> <USER> <PASS> <NAME> <ENV:x> <CMD:x> <ASK:x>")
 
-	pairs := []any{"Name", name, "Protocol", protocol}
+	frameLabels = nil
+
+	target := []any{"Name", name, "Protocol", protocol}
 	if !group {
-		pairs = append(pairs, "Host", host)
+		target = append(target, "Host", host)
 	}
 
-	pairs = append(pairs, "Port", port, "User", user,
-		"Private key", iup.Hbox(key, browse).SetAttributes("NGAP=4, ALIGNMENT=ACENTER"),
-		"Agent", agent.list, "Password", mode.list, "", password, "Jump host", jump, "Old devices", legacy.list, "When it drops", reconnect.list, "Session log", logging.list)
+	target = append(target, "Port", port, "User", user)
+
+	general := "What it is called and where it connects."
+	if group {
+		general = "Defaults for everything inside this group."
+	}
+
+	pages := []page{
+		{"General", general, iup.Vbox(
+			frame("Target", target...),
+		).SetAttributes("GAP=10")},
+		{"Login", "Keys, passwords and the way to the host.", iup.Vbox(
+			frame("Keys", "Private key", iup.Hbox(key, browse).SetAttributes("NGAP=4, ALIGNMENT=ACENTER"), "Agent", agent.list),
+			frame("Password", "Password", mode.list, "", password),
+			frame("Route", "Jump host", jump, "Old devices", legacy.list),
+		).SetAttributes("GAP=10")},
+		{"Session", "What happens while it runs.", iup.Vbox(
+			frame("Session", "When it drops", reconnect.list, "Session log", logging.list),
+		).SetAttributes("GAP=10")},
+	}
 
 	if !group {
-		pairs = append(pairs, "Forwards", forwards, "Expect", rules, "Run before", before, "Run after", after)
+		pages = append(pages,
+			page{"Forwards", "Ports carried through the SSH connection.", iup.Vbox(
+				forwards,
+				hint("One per line, as for ssh:\nL 8080:host:80\nR 2222:localhost:22\nD 1080"),
+			).SetAttributes("GAP=8")},
+			page{"Automation", "Typed answers and local commands.", iup.Vbox(
+				iup.Label("Expect"),
+				rules,
+				hint("One rule per line: pattern => text to type, for example assword: => <PASS>\n"+
+					"Variables: <IP> <PORT> <USER> <PASS> <NAME> <ENV:x> <CMD:x> <ASK:x>"),
+				frame("Local commands", "Run before", before, "Run after", after),
+			).SetAttributes("GAP=8")},
+		)
 	}
 
 	accepted := false
 
-	ok := iup.Button("Save").SetAttributes("PADDING=10x3")
-	cancel := iup.Button("Cancel").SetAttributes("PADDING=10x3")
+	ok := iup.Button("Save").SetAttributes("PADDING=14x4")
+	cancel := iup.Button("Cancel").SetAttributes("PADDING=14x4")
 
 	title := "Connection"
 	if group {
 		title = "Group"
 	}
 
+	position := &editorPage
+	if group {
+		position = &groupPage
+	}
+
 	dlg := iup.Dialog(iup.Vbox(
-		rows(pairs...),
-		iup.Hbox(iup.Fill(), cancel, ok).SetAttributes("NGAP=8"),
-	).SetAttributes("NMARGIN=14x12, NGAP=14"))
-	dlg.SetAttributes("RESIZE=NO, MINBOX=NO, MAXBOX=NO").SetAttribute("TITLE", title)
+		iup.Normalizer(frameLabels...).SetAttribute("NORMALIZE", "HORIZONTAL"),
+		pagedBody(pages, position),
+		iup.Hbox(iup.Fill(), cancel, ok).SetAttributes("GAP=8"),
+	).SetAttributes("NMARGIN=10x10, GAP=10"))
+	dlg.SetAttributes("MINBOX=NO, MAXBOX=NO, SHRINK=YES").SetAttribute("TITLE", title)
 	iup.SetAttributeHandle(dlg, "DEFAULTENTER", ok)
 	iup.SetAttributeHandle(dlg, "DEFAULTESC", cancel)
 	iup.SetAttributeHandle(dlg, "PARENTDIALOG", iup.GetHandle("dlg"))
