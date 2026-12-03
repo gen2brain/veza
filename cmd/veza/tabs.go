@@ -50,6 +50,10 @@ func connect(n *store.Node) {
 		openSerial(n)
 
 		return
+	case "rdp":
+		openRDP(n)
+
+		return
 	}
 
 	iup.GetHandle("status").SetAttribute("TITLE", fmt.Sprintf("%s is not implemented yet", s.Protocol))
