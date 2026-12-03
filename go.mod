@@ -39,6 +39,7 @@ replace github.com/gen2brain/rdp => ../rdp
 
 require (
 	github.com/gen2brain/folio v0.3.2
+	github.com/gen2brain/pngn v0.1.3
 	github.com/gen2brain/rfb v0.0.0
 	gopkg.in/yaml.v3 v3.0.1
 )

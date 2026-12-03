@@ -5,9 +5,14 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/gen2brain/iup-go/iup"
+	"github.com/gen2brain/pngn"
 )
 
 const (
@@ -304,4 +309,96 @@ func (d *display) pointer(hidden bool, width, height, hotX, hotY int, rgba []byt
 
 		iup.SetAttributeHandle(d.canvas, "CURSOR", shape)
 	})
+}
+
+func (d *display) snapshot() *image.RGBA {
+	d.mu.Lock()
+	frame := d.frame
+	d.mu.Unlock()
+
+	var img *image.RGBA
+
+	frame(func(pix []byte, width, height int) {
+		if len(pix) < width*height*4 || width == 0 || height == 0 {
+			return
+		}
+
+		img = image.NewRGBA(image.Rect(0, 0, width, height))
+		for i := 0; i < width*height*4; i += 4 {
+			img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = pix[i+2], pix[i+1], pix[i], 255
+		}
+	})
+
+	return img
+}
+
+func (d *display) saveScreenshot() {
+	img := d.snapshot()
+	if img == nil {
+		return
+	}
+
+	home, _ := os.UserHomeDir()
+	name := strings.Map(func(r rune) rune {
+		if strings.ContainsRune(`/\:*?"<>|`, r) {
+			return '-'
+		}
+
+		return r
+	}, d.title) + " " + time.Now().Format("2006-01-02 15.04.05") + ".png"
+
+	dlg := iup.FileDlg().SetAttributes(`DIALOGTYPE=SAVE, EXTFILTER="PNG image|*.png|", EXTDEFAULT=png, NOCHANGEDIR=YES`)
+	dlg.SetAttribute("TITLE", "Save the screenshot")
+	dlg.SetAttribute("FILE", name)
+
+	if pictures := filepath.Join(home, "Pictures"); exists(pictures) {
+		dlg.SetAttribute("DIRECTORY", pictures)
+	}
+
+	iup.SetAttributeHandle(dlg, "PARENTDIALOG", iup.GetHandle("dlg"))
+	defer iup.Destroy(dlg)
+
+	iup.Popup(dlg, iup.CENTERPARENT, iup.CENTERPARENT)
+
+	if dlg.GetInt("STATUS") == -1 {
+		return
+	}
+
+	file := iup.GetAttribute(dlg, "VALUE")
+
+	f, err := os.Create(file)
+	if err == nil {
+		err = pngn.Encode(f, img)
+
+		if closed := f.Close(); err == nil {
+			err = closed
+		}
+	}
+
+	if err != nil {
+		iup.MessageError(iup.GetHandle("dlg"), "The screenshot was not saved: "+err.Error())
+
+		return
+	}
+
+	iup.GetHandle("status").SetAttribute("TITLE", "Screenshot saved to "+file)
+}
+
+func (d *display) copyScreenshot() {
+	img := d.snapshot()
+	if img == nil {
+		return
+	}
+
+	shot := iup.ImageFromImage(img).SetHandle("veza-screenshot")
+	clipboard := iup.Clipboard()
+	clipboard.SetAttribute("IMAGE", "veza-screenshot")
+	iup.Destroy(clipboard)
+	iup.Destroy(shot)
+
+	iup.GetHandle("status").SetAttribute("TITLE", "Screenshot copied to the clipboard")
+}
+
+func (d *display) shots() []action {
+	return []action{{"Save a screenshot...", d.saveScreenshot}, {"Copy a screenshot", d.copyScreenshot}}
 }

@@ -182,7 +182,7 @@ func openRDP(n *store.Node) {
 		return rows
 	}
 	t.locked = resolved.ViewOnly == store.On
-	t.actions = []action{{"View only on or off", func() { t.locked = !t.locked }}, {"Send Ctrl+Alt+Del", func() {
+	t.actions = append(t.shots(), action{"View only on or off", func() { t.locked = !t.locked }}, action{"Send Ctrl+Alt+Del", func() {
 		t.control(func(c *rdp.Client) {
 			c.KeyScancode(0x1D, true, false)
 			c.KeyScancode(0x38, true, false)
@@ -191,7 +191,7 @@ func openRDP(n *store.Node) {
 			c.KeyScancode(0x38, false, false)
 			c.KeyScancode(0x1D, false, false)
 		})
-	}}}
+	}})
 
 	canvas.SetCallback("MOTION_CB", iup.MotionFunc(func(_ iup.Ihandle, x, y int, _ string) int {
 		x, y = t.remote(x, y)

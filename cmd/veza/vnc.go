@@ -86,7 +86,7 @@ func openVNC(n *store.Node) {
 
 		return rows
 	}
-	t.actions = []action{{"View only on or off", func() { t.locked = !t.locked }}}
+	t.actions = append(t.shots(), action{"View only on or off", func() { t.locked = !t.locked }})
 	canvas := t.canvas
 
 	canvas.SetCallback("MOTION_CB", iup.MotionFunc(func(_ iup.Ihandle, x, y int, _ string) int {
