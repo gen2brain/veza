@@ -13,17 +13,17 @@ import (
 	"github.com/gen2brain/veza/internal/telnet"
 )
 
-func openTelnet(n *store.Node) {
+func openTelnet(n *store.Node, with launch) *streamTab {
 	settings := n.Resolve()
 
 	if settings.Host == "" {
 		iup.MessageError(iup.GetHandle("dlg"), "The connection has no host.")
 
-		return
+		return nil
 	}
 
 	if !keepassReady(n) {
-		return
+		return nil
 	}
 
 	settings.User = loginUser(n)
@@ -36,10 +36,12 @@ func openTelnet(n *store.Node) {
 			iup.MessageError(iup.GetHandle("dlg"), err.Error())
 		}
 
-		return
+		return nil
 	}
 
-	openStream(n.Name, options, func(ctx context.Context, t *streamTab) (stream, error) {
+	options.launch = with
+
+	return openStream(n.Name, options, func(ctx context.Context, t *streamTab) (stream, error) {
 		t.print(fmt.Sprintf("Connecting to %s with Telnet...\r\n", address))
 
 		size := askMain(func() [2]int {

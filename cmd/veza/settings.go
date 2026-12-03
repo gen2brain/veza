@@ -405,6 +405,8 @@ func showSettings() {
 		removeTray()
 	}
 
+	loadEngine()
+
 	for _, s := range sessions {
 		if iup.GetClassName(s.view) == "terminal" {
 			styleTerminal(s.view)

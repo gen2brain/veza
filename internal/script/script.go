@@ -21,10 +21,23 @@ const (
 // ErrTimeout is returned by Tap.Expect when nothing matched in time.
 var ErrTimeout = errors.New("script: timeout")
 
-// Tap collects the output of a session for a script to wait on.
+// ErrEnded is returned by Tap.Expect after Close.
+var ErrEnded = errors.New("script: the session has ended")
+
+const (
+	ground = iota
+	escape
+	control
+	text
+	textEscape
+)
+
+// Tap collects the output of a session, as plain text without escape sequences, for a script to wait on.
 type Tap struct {
 	mu      sync.Mutex
 	buf     []byte
+	state   int
+	ended   bool
 	changed chan struct{}
 }
 
@@ -36,7 +49,53 @@ func NewTap() *Tap {
 // Feed adds output of the session.
 func (t *Tap) Feed(data []byte) {
 	t.mu.Lock()
-	t.buf = append(t.buf, data...)
+
+	if t.ended {
+		t.mu.Unlock()
+
+		return
+	}
+
+	for _, c := range data {
+		switch t.state {
+		case ground:
+			switch {
+			case c == 0x1B:
+				t.state = escape
+			case c == '\n' || c == '\t' || c >= 0x20 && c != 0x7F:
+				t.buf = append(t.buf, c)
+			}
+		case escape:
+			switch c {
+			case '[':
+				t.state = control
+			case ']', 'P', '_', '^', 'X':
+				t.state = text
+			case 0x1B:
+			default:
+				if c < 0x20 || c > 0x2F {
+					t.state = ground
+				}
+			}
+		case control:
+			if c >= 0x40 && c <= 0x7E {
+				t.state = ground
+			}
+		case text:
+			switch c {
+			case 0x07:
+				t.state = ground
+			case 0x1B:
+				t.state = textEscape
+			}
+		case textEscape:
+			if c == '\\' {
+				t.state = ground
+			} else if c != 0x1B {
+				t.state = text
+			}
+		}
+	}
 
 	if len(t.buf) > tapLimit {
 		t.buf = t.buf[len(t.buf)-tapLimit:]
@@ -44,6 +103,19 @@ func (t *Tap) Feed(data []byte) {
 
 	close(t.changed)
 	t.changed = make(chan struct{})
+	t.mu.Unlock()
+}
+
+// Close makes every Expect that finds no match fail with ErrEnded.
+func (t *Tap) Close() {
+	t.mu.Lock()
+
+	if !t.ended {
+		t.ended = true
+		close(t.changed)
+		t.changed = make(chan struct{})
+	}
+
 	t.mu.Unlock()
 }
 
@@ -71,6 +143,12 @@ func (t *Tap) Expect(ctx context.Context, patterns []*regexp.Regexp, timeout tim
 			return best, matched, before, nil
 		}
 
+		if t.ended {
+			t.mu.Unlock()
+
+			return -1, "", "", ErrEnded
+		}
+
 		changed := t.changed
 		t.mu.Unlock()
 
@@ -84,8 +162,8 @@ func (t *Tap) Expect(ctx context.Context, patterns []*regexp.Regexp, timeout tim
 	}
 }
 
-// Host is what a script can reach.
-type Host struct {
+// Session is one session a script talks to.
+type Session struct {
 	// Name, Address and User describe the session.
 	Name, Address, User string
 	// Write sends bytes to the session.
@@ -94,13 +172,58 @@ type Host struct {
 	Tap *Tap
 	// Secret replaces variables such as <PASS> in text.
 	Secret func(text string) (string, error)
+	// Log shows a line to the user in the session, for hooks and menu actions.
+	Log func(text string)
+	// Close ends the session.
+	Close func()
+	// Reconnect connects an ended session again.
+	Reconnect func()
+}
+
+// Connection is a stored connection a script can open.
+type Connection struct {
+	Name, Path, Address, User, Protocol string
+}
+
+// Host is what a script can reach.
+type Host struct {
+	// Session is the session the script was started for, if any.
+	Session *Session
+	// Target is the path of the group or connection the script was started on, if any.
+	Target string
+	// Connections lists the connections below a group path; an empty path means all of them.
+	Connections func(group string) ([]Connection, error)
+	// Open connects a stored connection, with or without a tab, and waits until it is connected.
+	Open func(ctx context.Context, path string, background bool) (*Session, error)
+	// Save stores text under a file name and returns the full path.
+	Save func(name, text string) (string, error)
 	// Log shows a line to the user; Notify shows a message that asks for attention.
 	Log    func(text string)
 	Notify func(text string)
-	// Close ends the session.
-	Close func()
 	// Unsafe also gives the script the io and os libraries.
 	Unsafe bool
+}
+
+type hook struct {
+	event   string
+	pattern *regexp.Regexp
+	f       *lua.LFunction
+}
+
+type menuAction struct {
+	title string
+	f     *lua.LFunction
+}
+
+// Engine keeps a startup script alive for its hooks and menu actions.
+type Engine struct {
+	state   *lua.LState
+	ctx     context.Context
+	host    Host
+	hooks   []hook
+	actions []menuAction
+	calls   chan func()
+	current *Session
 }
 
 func open(L *lua.LState, name string, f lua.LGFunction) {
@@ -109,27 +232,25 @@ func open(L *lua.LState, name string, f lua.LGFunction) {
 	L.Call(1, 0)
 }
 
+func compile(L *lua.LState, text string) *regexp.Regexp {
+	re, err := regexp.Compile(text)
+	if err != nil {
+		L.RaiseError("bad pattern %q: %v", text, err)
+	}
+
+	return re
+}
+
 func patterns(L *lua.LState, v lua.LValue) []*regexp.Regexp {
-	var texts []string
+	var out []*regexp.Regexp
 
 	switch v := v.(type) {
 	case lua.LString:
-		texts = []string{string(v)}
+		out = append(out, compile(L, string(v)))
 	case *lua.LTable:
-		v.ForEach(func(_, item lua.LValue) { texts = append(texts, item.String()) })
+		v.ForEach(func(_, item lua.LValue) { out = append(out, compile(L, item.String())) })
 	default:
 		L.RaiseError("a pattern or a list of patterns is expected")
-	}
-
-	out := make([]*regexp.Regexp, 0, len(texts))
-
-	for _, text := range texts {
-		re, err := regexp.Compile(text)
-		if err != nil {
-			L.RaiseError("bad pattern %q: %v", text, err)
-		}
-
-		out = append(out, re)
 	}
 
 	if len(out) == 0 {
@@ -147,11 +268,155 @@ func seconds(L *lua.LState, at int) time.Duration {
 	return defaultTimeout
 }
 
-// Run runs the Lua source for the host until it ends, fails or ctx is done.
-func Run(ctx context.Context, name, source string, h Host) error {
-	L := lua.NewState(lua.Options{SkipOpenLibs: true})
-	defer L.Close()
+func failure(L *lua.LState, err error) int {
+	L.Push(lua.LNil)
 
+	switch {
+	case errors.Is(err, ErrTimeout):
+		L.Push(lua.LString("timeout"))
+	case errors.Is(err, ErrEnded):
+		L.Push(lua.LString("ended"))
+	default:
+		L.RaiseError("%v", err)
+	}
+
+	return 2
+}
+
+func sessionTable(ctx context.Context, L *lua.LState, s *Session) *lua.LTable {
+	t := L.NewTable()
+	t.RawSetString("name", lua.LString(s.Name))
+	t.RawSetString("host", lua.LString(s.Address))
+	t.RawSetString("user", lua.LString(s.User))
+
+	write := func(L *lua.LState, text string) {
+		if err := s.Write([]byte(text)); err != nil {
+			L.RaiseError("%v", err)
+		}
+	}
+
+	method := func(key string, f func(L *lua.LState) int) {
+		t.RawSetString(key, L.NewFunction(f))
+	}
+
+	method("send", func(L *lua.LState) int {
+		write(L, L.CheckString(2)+"\r")
+
+		return 0
+	})
+	method("write", func(L *lua.LState) int {
+		write(L, L.CheckString(2))
+
+		return 0
+	})
+	method("expect", func(L *lua.LState) int {
+		i, matched, before, err := s.Tap.Expect(ctx, patterns(L, L.Get(2)), seconds(L, 3))
+		if err != nil {
+			return failure(L, err)
+		}
+
+		L.Push(lua.LNumber(i + 1))
+		L.Push(lua.LString(matched))
+		L.Push(lua.LString(before))
+
+		return 3
+	})
+	method("read_until", func(L *lua.LState) int {
+		_, _, before, err := s.Tap.Expect(ctx, patterns(L, L.Get(2)), seconds(L, 3))
+		if err != nil {
+			return failure(L, err)
+		}
+
+		L.Push(lua.LString(before))
+
+		return 1
+	})
+	method("secret", func(L *lua.LState) int {
+		text := L.CheckString(2)
+
+		if s.Secret != nil {
+			value, err := s.Secret(text)
+			if err != nil {
+				L.RaiseError("%v", err)
+			}
+
+			text = value
+		}
+
+		L.Push(lua.LString(text))
+
+		return 1
+	})
+	method("close", func(L *lua.LState) int {
+		if s.Close != nil {
+			s.Close()
+		}
+
+		return 0
+	})
+	method("reconnect", func(L *lua.LState) int {
+		if s.Reconnect != nil {
+			s.Reconnect()
+		}
+
+		return 0
+	})
+
+	return t
+}
+
+func connectionTable(ctx context.Context, L *lua.LState, h Host, c Connection) *lua.LTable {
+	t := L.NewTable()
+	t.RawSetString("name", lua.LString(c.Name))
+	t.RawSetString("path", lua.LString(c.Path))
+	t.RawSetString("host", lua.LString(c.Address))
+	t.RawSetString("user", lua.LString(c.User))
+	t.RawSetString("protocol", lua.LString(c.Protocol))
+	t.RawSetString("open", L.NewFunction(func(L *lua.LState) int {
+		background := false
+		if options, ok := L.Get(2).(*lua.LTable); ok {
+			background = lua.LVAsBool(options.RawGetString("background"))
+		}
+
+		if h.Open == nil {
+			L.RaiseError("connections cannot be opened here")
+		}
+
+		s, err := h.Open(ctx, c.Path, background)
+		if err != nil {
+			if ctx.Err() != nil {
+				L.RaiseError("%v", ctx.Err())
+			}
+
+			L.Push(lua.LNil)
+			L.Push(lua.LString(err.Error()))
+
+			return 2
+		}
+
+		L.Push(sessionTable(ctx, L, s))
+
+		return 1
+	}))
+
+	return t
+}
+
+func connections(L *lua.LState, h Host, group string) []Connection {
+	if h.Connections == nil {
+		L.RaiseError("connections cannot be listed here")
+	}
+
+	list, err := h.Connections(group)
+	if err != nil {
+		L.RaiseError("%v", err)
+	}
+
+	return list
+}
+
+func setup(ctx context.Context, h Host, e *Engine) *lua.LState {
+	L := lua.NewState(lua.Options{SkipOpenLibs: true})
 	L.SetContext(ctx)
 
 	open(L, lua.BaseLibName, lua.OpenBase)
@@ -169,76 +434,9 @@ func Run(ctx context.Context, name, source string, h Host) error {
 		}
 	}
 
-	write := func(text string) {
-		if err := h.Write([]byte(text)); err != nil {
-			L.RaiseError("%v", err)
-		}
+	if h.Session != nil {
+		L.SetGlobal("session", sessionTable(ctx, L, h.Session))
 	}
-
-	session := L.NewTable()
-	session.RawSetString("name", lua.LString(h.Name))
-	session.RawSetString("host", lua.LString(h.Address))
-	session.RawSetString("user", lua.LString(h.User))
-
-	method := func(key string, f func(L *lua.LState) int) {
-		session.RawSetString(key, L.NewFunction(f))
-	}
-
-	method("send", func(L *lua.LState) int {
-		write(L.CheckString(2) + "\r")
-
-		return 0
-	})
-	method("write", func(L *lua.LState) int {
-		write(L.CheckString(2))
-
-		return 0
-	})
-	method("expect", func(L *lua.LState) int {
-		i, matched, before, err := h.Tap.Expect(ctx, patterns(L, L.Get(2)), seconds(L, 3))
-		if errors.Is(err, ErrTimeout) {
-			L.Push(lua.LNil)
-			L.Push(lua.LString("timeout"))
-
-			return 2
-		}
-
-		if err != nil {
-			L.RaiseError("%v", err)
-		}
-
-		L.Push(lua.LNumber(i + 1))
-		L.Push(lua.LString(matched))
-		L.Push(lua.LString(before))
-
-		return 3
-	})
-	method("read_until", func(L *lua.LState) int {
-		_, _, before, err := h.Tap.Expect(ctx, patterns(L, L.Get(2)), seconds(L, 3))
-		if errors.Is(err, ErrTimeout) {
-			L.Push(lua.LNil)
-			L.Push(lua.LString("timeout"))
-
-			return 2
-		}
-
-		if err != nil {
-			L.RaiseError("%v", err)
-		}
-
-		L.Push(lua.LString(strings.ReplaceAll(before, "\r\n", "\n")))
-
-		return 1
-	})
-	method("close", func(L *lua.LState) int {
-		if h.Close != nil {
-			h.Close()
-		}
-
-		return 0
-	})
-
-	L.SetGlobal("session", session)
 
 	L.SetGlobal("sleep", L.NewFunction(func(L *lua.LState) int {
 		select {
@@ -252,8 +450,8 @@ func Run(ctx context.Context, name, source string, h Host) error {
 	L.SetGlobal("secret", L.NewFunction(func(L *lua.LState) int {
 		text := L.CheckString(1)
 
-		if h.Secret != nil {
-			value, err := h.Secret(text)
+		if h.Session != nil && h.Session.Secret != nil {
+			value, err := h.Session.Secret(text)
 			if err != nil {
 				L.RaiseError("%v", err)
 			}
@@ -281,12 +479,106 @@ func Run(ctx context.Context, name, source string, h Host) error {
 		}
 	}
 
-	veza := L.NewTable()
-	veza.RawSetString("log", L.NewFunction(say(h.Log)))
-	veza.RawSetString("notify", L.NewFunction(say(h.Notify)))
-	L.SetGlobal("veza", veza)
-	L.SetGlobal("print", L.NewFunction(say(h.Log)))
+	log := func(text string) {
+		if e != nil && e.current != nil && e.current.Log != nil {
+			e.current.Log(text)
+		} else if h.Log != nil {
+			h.Log(text)
+		}
+	}
 
+	veza := L.NewTable()
+	veza.RawSetString("log", L.NewFunction(say(log)))
+	veza.RawSetString("notify", L.NewFunction(say(h.Notify)))
+
+	if h.Target != "" {
+		veza.RawSetString("target", lua.LString(h.Target))
+	}
+
+	veza.RawSetString("group", L.NewFunction(func(L *lua.LState) int {
+		path := L.OptString(1, "")
+		connections(L, h, path)
+
+		group := L.NewTable()
+		group.RawSetString("path", lua.LString(path))
+		group.RawSetString("connections", L.NewFunction(func(L *lua.LState) int {
+			list := L.NewTable()
+			for _, c := range connections(L, h, path) {
+				list.Append(connectionTable(ctx, L, h, c))
+			}
+
+			L.Push(list)
+
+			return 1
+		}))
+		L.Push(group)
+
+		return 1
+	}))
+	veza.RawSetString("connection", L.NewFunction(func(L *lua.LState) int {
+		path := L.CheckString(1)
+
+		for _, c := range connections(L, h, "") {
+			if c.Path == path {
+				L.Push(connectionTable(ctx, L, h, c))
+
+				return 1
+			}
+		}
+
+		L.RaiseError("there is no connection %q", path)
+
+		return 0
+	}))
+	veza.RawSetString("save", L.NewFunction(func(L *lua.LState) int {
+		text, name := L.CheckString(1), L.CheckString(2)
+
+		if h.Save == nil {
+			L.RaiseError("nothing can be saved here")
+		}
+
+		path, err := h.Save(name, text)
+		if err != nil {
+			L.RaiseError("%v", err)
+		}
+
+		L.Push(lua.LString(path))
+
+		return 1
+	}))
+	veza.RawSetString("on", L.NewFunction(func(L *lua.LState) int {
+		if e == nil {
+			L.RaiseError("veza.on belongs in init.lua")
+		}
+
+		switch event := L.CheckString(1); event {
+		case "output":
+			e.hooks = append(e.hooks, hook{event, compile(L, L.CheckString(2)), L.CheckFunction(3)})
+		case "connect", "disconnect":
+			e.hooks = append(e.hooks, hook{event, nil, L.CheckFunction(2)})
+		default:
+			L.RaiseError("unknown event %q", event)
+		}
+
+		return 0
+	}))
+	veza.RawSetString("action", L.NewFunction(func(L *lua.LState) int {
+		if e == nil {
+			L.RaiseError("veza.action belongs in init.lua")
+		}
+
+		e.actions = append(e.actions, menuAction{L.CheckString(1), L.CheckFunction(2)})
+
+		return 0
+	}))
+
+	L.SetGlobal("veza", veza)
+	L.SetGlobal("print", L.NewFunction(say(log)))
+
+	return L
+}
+
+func load(ctx context.Context, L *lua.LState, name, source string) error {
 	f, err := L.Load(strings.NewReader(source), name)
 	if err != nil {
 		return fmt.Errorf("script: %w", err)
@@ -303,4 +595,156 @@ func Run(ctx context.Context, name, source string, h Host) error {
 	}
 
 	return nil
+}
+
+// Run runs the Lua source for the host until it ends, fails or ctx is done.
+func Run(ctx context.Context, name, source string, h Host) error {
+	L := setup(ctx, h, nil)
+	defer L.Close()
+
+	return load(ctx, L, name, source)
+}
+
+// Start runs a startup script and keeps its hooks and menu actions until ctx is done.
+func Start(ctx context.Context, name, source string, h Host) (*Engine, error) {
+	e := &Engine{ctx: ctx, host: h, calls: make(chan func(), 64)}
+	e.state = setup(ctx, h, e)
+
+	if err := load(ctx, e.state, name, source); err != nil {
+		e.state.Close()
+
+		return nil, err
+	}
+
+	go func() {
+		defer e.state.Close()
+
+		for {
+			select {
+			case f := <-e.calls:
+				f()
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	return e, nil
+}
+
+// Actions returns the titles of the menu actions.
+func (e *Engine) Actions() []string {
+	titles := make([]string, len(e.actions))
+	for i, a := range e.actions {
+		titles[i] = a.title
+	}
+
+	return titles
+}
+
+// Outputs returns the patterns of the output hooks.
+func (e *Engine) Outputs() []*regexp.Regexp {
+	var out []*regexp.Regexp
+
+	for _, h := range e.hooks {
+		if h.event == "output" {
+			out = append(out, h.pattern)
+		}
+	}
+
+	return out
+}
+
+// Has reports whether a hook exists for the event.
+func (e *Engine) Has(event string) bool {
+	for _, h := range e.hooks {
+		if h.event == event {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (e *Engine) call(f *lua.LFunction, s *Session, done func(), args ...lua.LValue) {
+	queued := func() {
+		if done != nil {
+			defer done()
+		}
+
+		values := append([]lua.LValue{sessionTable(e.ctx, e.state, s)}, args...)
+
+		e.current = s
+		err := e.state.CallByParam(lua.P{Fn: f, NRet: 0, Protect: true}, values...)
+		e.current = nil
+
+		if err != nil && e.ctx.Err() == nil && e.host.Log != nil {
+			e.host.Log(err.Error())
+		}
+	}
+
+	select {
+	case e.calls <- queued:
+	default:
+		if done != nil {
+			done()
+		}
+	}
+}
+
+// Fire calls the hooks of the "connect" or "disconnect" event with the session; done runs after the last one.
+func (e *Engine) Fire(event string, s *Session, done func()) {
+	var last *lua.LFunction
+
+	for _, h := range e.hooks {
+		if h.event != event {
+			continue
+		}
+
+		if last != nil {
+			e.call(last, s, nil)
+		}
+
+		last = h.f
+	}
+
+	if last != nil {
+		e.call(last, s, done)
+	} else if done != nil {
+		done()
+	}
+}
+
+// Match calls the output hook at the position of Outputs with the session and the matched text.
+func (e *Engine) Match(i int, s *Session, matched string, done func()) {
+	for _, h := range e.hooks {
+		if h.event != "output" {
+			continue
+		}
+
+		if i == 0 {
+			e.call(h.f, s, done, lua.LString(matched))
+
+			return
+		}
+
+		i--
+	}
+
+	if done != nil {
+		done()
+	}
+}
+
+// Act calls the menu action at the position of Actions with the session.
+func (e *Engine) Act(i int, s *Session, done func()) {
+	if i < 0 || i >= len(e.actions) {
+		if done != nil {
+			done()
+		}
+
+		return
+	}
+
+	e.call(e.actions[i].f, s, done)
 }

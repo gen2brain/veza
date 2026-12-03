@@ -65,6 +65,7 @@ func main() {
 	loadRecent()
 
 	scriptsDir = filepath.Join(iup.GetGlobal("CONFIGDIR"), appName, "scripts")
+	savedDir = filepath.Join(iup.GetGlobal("DATADIR"), appName, "saved")
 
 	dlg := mainDialog()
 	initMainLoop(dlg)
@@ -93,6 +94,7 @@ func main() {
 	iup.Show(dlg)
 	fillTree()
 	addTray()
+	loadEngine()
 
 	if len(sessions) > 0 {
 		iup.SetFocus(sessions[len(sessions)-1].view)

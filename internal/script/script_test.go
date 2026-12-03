@@ -43,6 +43,32 @@ func TestTap(t *testing.T) {
 	if _, _, _, err := tap.Expect(canceled, any, time.Second); !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled: %v", err)
 	}
+
+	tap.Feed([]byte("\x1b]0;title\x07\x1b[01;32mrou\x1b"))
+	tap.Feed([]byte("[0mter\x1b[?2004h\x1b]3008;start=1;cwd=/home\x1b"))
+	tap.Feed([]byte("\\\x1b(B\x1b=> \x1bPq#0\x1b"))
+
+	if _, matched, before, err := tap.Expect(ctx, any, time.Second); err != nil || before != "router" || matched != "> " {
+		t.Errorf("escape sequences: %q %q %v", before, matched, err)
+	}
+
+	tap.Feed([]byte("\\\r\nnext\x00\x07# "))
+
+	if _, _, before, err := tap.Expect(ctx, any, time.Second); err != nil || before != "\nnext" {
+		t.Errorf("control characters: %q %v", before, err)
+	}
+
+	tap.Feed([]byte("left# "))
+	tap.Close()
+	tap.Feed([]byte("late# "))
+
+	if _, _, before, err := tap.Expect(ctx, any, time.Second); err != nil || before != "left" {
+		t.Errorf("output from before the end: %q %v", before, err)
+	}
+
+	if _, _, _, err := tap.Expect(ctx, any, time.Second); !errors.Is(err, ErrEnded) {
+		t.Errorf("after the end: %v", err)
+	}
 }
 
 type device struct {
@@ -52,8 +78,8 @@ type device struct {
 	tap  *Tap
 }
 
-func (d *device) host() Host {
-	return Host{
+func (d *device) session() *Session {
+	return &Session{
 		Name: "core", Address: "10.0.0.2", User: "admin", Tap: d.tap,
 		Write: func(data []byte) error {
 			line := strings.TrimSuffix(string(data), "\r")
@@ -76,12 +102,25 @@ func (d *device) host() Host {
 			return nil
 		},
 		Secret: func(text string) (string, error) { return strings.ReplaceAll(text, "<PASS>", "s3cret"), nil },
+	}
+}
+
+func (d *device) host() Host {
+	return Host{
+		Session: d.session(),
 		Log: func(text string) {
 			d.mu.Lock()
 			d.logs = append(d.logs, text)
 			d.mu.Unlock()
 		},
 	}
+}
+
+func (d *device) logged() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	return strings.Join(d.logs, "|")
 }
 
 func TestRun(t *testing.T) {
@@ -143,5 +182,168 @@ func TestSandbox(t *testing.T) {
 
 	if err := Run(endless, "loop.lua", `while true do end`, h); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("an endless script: %v", err)
+	}
+}
+
+func TestGroup(t *testing.T) {
+	d := &device{tap: NewTap()}
+	saved := map[string]string{}
+	opened := map[string]bool{}
+
+	h := d.host()
+	h.Session = nil
+	h.Target = "Lab"
+	h.Connections = func(group string) ([]Connection, error) {
+		all := []Connection{{"core", "Lab/core", "10.0.0.2", "admin", "ssh"}, {"edge", "Lab/edge", "10.0.0.3", "admin", "ssh"}, {"web", "Web/web", "10.1.0.1", "root", "ssh"}}
+
+		var out []Connection
+
+		for _, c := range all {
+			if group == "" || strings.HasPrefix(c.Path, group+"/") {
+				out = append(out, c)
+			}
+		}
+
+		if len(out) == 0 {
+			return nil, errors.New("there is no group " + group)
+		}
+
+		return out, nil
+	}
+	h.Open = func(_ context.Context, path string, background bool) (*Session, error) {
+		opened[path] = background
+
+		if path == "Lab/edge" {
+			return nil, errors.New("no route to host")
+		}
+
+		return d.session(), nil
+	}
+	h.Save = func(name, text string) (string, error) {
+		saved[name] = text
+
+		return "/out/" + name, nil
+	}
+
+	source := `
+assert(session == nil)
+for _, c in ipairs(veza.group(veza.target):connections()) do
+  local s, why = c:open{ background = true }
+  if s then
+    s:send("show version")
+    veza.log(c.name, veza.save(s:read_until("core# $"), c.name .. ".txt"))
+    s:close()
+  else
+    veza.log(c.name, c.host, why)
+  end
+end
+veza.log(#veza.group():connections(), veza.connection("Web/web").user)
+veza.connection("Web/web"):open()
+`
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if err := Run(ctx, "group.lua", source, h); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := d.logged(); got != "core /out/core.txt|edge 10.0.0.3 no route to host|3 root" {
+		t.Errorf("logged %q", got)
+	}
+
+	if !strings.Contains(saved["core.txt"], "uptime is 3 days") {
+		t.Errorf("saved %q", saved)
+	}
+
+	if !opened["Lab/core"] || !opened["Lab/edge"] || opened["Web/web"] {
+		t.Errorf("background: %v", opened)
+	}
+
+	for _, source := range []string{`veza.group("Nowhere")`, `veza.connection("Lab/none")`, `veza.on("connect", function() end)`, `veza.action("x", function() end)`} {
+		if err := Run(ctx, "bad.lua", source, h); err == nil {
+			t.Errorf("%q ran", source)
+		}
+	}
+}
+
+func TestEngine(t *testing.T) {
+	d := &device{tap: NewTap()}
+
+	source := `
+veza.on("connect", function(s) veza.log("up", s.name) end)
+veza.on("connect", function(s) veza.log("second") end)
+veza.on("disconnect", function(s) veza.log("down", s.name) end)
+veza.on("output", "refused", function(s, match) veza.log("first", match) end)
+veza.on("output", "link (\\w+)", function(s, match) s:send("enable"); veza.log("link", match) end)
+veza.action("Version", function(s) s:send("show version"); veza.log(string.match(s:read_until("core# $"), "uptime is (%d+)")) end)
+veza.action("Broken", function(s) error("boom") end)
+`
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	e, err := Start(ctx, "init.lua", source, d.host())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := strings.Join(e.Actions(), "|"); got != "Version|Broken" {
+		t.Errorf("actions %q", got)
+	}
+
+	if len(e.Outputs()) != 2 || !e.Has("connect") || e.Has("timer") {
+		t.Errorf("hooks: %v", e.Outputs())
+	}
+
+	done := make(chan string, 8)
+	wait := func(name string) {
+		t.Helper()
+
+		select {
+		case got := <-done:
+			if got != name {
+				t.Fatalf("finished %q, want %q", got, name)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s did not finish", name)
+		}
+	}
+
+	e.Fire("connect", d.session(), func() { done <- "connect" })
+	wait("connect")
+	e.Match(1, d.session(), "link down", func() { done <- "match" })
+	wait("match")
+	e.Act(0, d.session(), func() { done <- "act" })
+	wait("act")
+	e.Act(1, d.session(), func() { done <- "broken" })
+	wait("broken")
+	e.Act(7, d.session(), func() { done <- "none" })
+	wait("none")
+	own, said := d.session(), ""
+	own.Log = func(text string) { said = text }
+
+	e.Fire("disconnect", own, func() { done <- "disconnect" })
+	wait("disconnect")
+
+	if said != "down core" {
+		t.Errorf("the session was told %q", said)
+	}
+	e.Fire("timer", d.session(), func() { done <- "unknown" })
+	wait("unknown")
+
+	logs := d.logged()
+	if !strings.HasPrefix(logs, "up core|second|link link down|3|") || strings.Contains(logs, "down core") || !strings.Contains(logs, "boom") {
+		t.Errorf("logged %q", logs)
+	}
+
+	if got := strings.Join(d.got, "|"); got != "enable|show version" {
+		t.Errorf("sent %q", got)
+	}
+
+	for _, source := range []string{`veza.on("output", "(", function() end)`, `veza.on("timer", function() end)`, `veza.on("connect")`} {
+		if _, err := Start(ctx, "bad.lua", source, d.host()); err == nil {
+			t.Errorf("%q started", source)
+		}
 	}
 }

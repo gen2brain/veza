@@ -154,22 +154,22 @@ func sshConfig(n *store.Node, via *sshconn.Client) *sshconn.Config {
 	return cfg
 }
 
-func openSSH(n *store.Node) {
+func openSSH(n *store.Node, with launch) *streamTab {
 	if n.Resolve().Host == "" {
 		iup.MessageError(iup.GetHandle("dlg"), "The connection has no host.")
 
-		return
+		return nil
 	}
 
 	hops, err := sshHops(n)
 	if err != nil {
 		iup.MessageError(iup.GetHandle("dlg"), err.Error())
 
-		return
+		return nil
 	}
 
 	if !keepassReady(hops...) {
-		return
+		return nil
 	}
 
 	target := resolveSSH(n)
@@ -180,8 +180,10 @@ func openSSH(n *store.Node) {
 			iup.MessageError(iup.GetHandle("dlg"), err.Error())
 		}
 
-		return
+		return nil
 	}
+
+	options.launch = with
 
 	var current atomic.Pointer[sshconn.Client]
 
@@ -205,7 +207,7 @@ func openSSH(n *store.Node) {
 		return rows
 	}
 
-	openStream(n.Name, options, func(ctx context.Context, t *streamTab) (stream, error) {
+	return openStream(n.Name, options, func(ctx context.Context, t *streamTab) (stream, error) {
 		clients, err := dialHops(ctx, hops, t.print)
 		if err != nil {
 			return nil, err

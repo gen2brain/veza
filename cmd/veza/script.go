@@ -3,25 +3,33 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/gen2brain/iup-go/iup"
 
 	"github.com/gen2brain/veza/internal/script"
+	"github.com/gen2brain/veza/internal/store"
 )
 
-var scriptsDir string
+const startupScript = "init.lua"
+
+var scriptsDir, savedDir string
 
 func scripts() []string {
 	list, _ := filepath.Glob(filepath.Join(scriptsDir, "*.lua"))
 	sort.Strings(list)
 
-	names := make([]string, len(list))
-	for i, file := range list {
-		names[i] = filepath.Base(file)
+	names := make([]string, 0, len(list))
+
+	for _, file := range list {
+		if name := filepath.Base(file); name != startupScript {
+			names = append(names, name)
+		}
 	}
 
 	return names
@@ -60,19 +68,13 @@ func (t *streamTab) feedTaps(data []byte) {
 	}
 }
 
-func (t *streamTab) runScript(ctx context.Context, name string) {
-	source, err := os.ReadFile(filepath.Join(scriptsDir, filepath.Base(name)))
-	if err != nil {
-		t.print("\r\n\033[31mScript: " + err.Error() + "\033[0m\r\n")
-
-		return
+func (t *streamTab) scriptSession(tap *script.Tap) (*script.Session, func()) {
+	if tap == nil {
+		tap = t.addTap()
 	}
 
-	tap := t.addTap()
-	defer t.dropTap(tap)
-
-	host := script.Host{
-		Name: t.title, Tap: tap, Unsafe: settings.ScriptsUnsafe,
+	s := &script.Session{
+		Name: t.title, Tap: tap,
 		Write: func(data []byte) error {
 			if !t.connected.Load() {
 				return errors.New("the session is not connected")
@@ -89,17 +91,286 @@ func (t *streamTab) runScript(ctx context.Context, name string) {
 
 			return t.fill(text)
 		},
-		Log:    func(text string) { t.print("\r\n\033[2m" + name + ": " + crlf(text) + "\033[0m\r\n") },
-		Notify: func(text string) { onMain(func() { iup.Message(strings.TrimSuffix(name, ".lua"), text) }) },
-		Close:  t.cancel,
+		Log:       func(text string) { t.print("\r\n\033[2m" + crlf(text) + "\033[0m\r\n") },
+		Close:     t.cancel,
+		Reconnect: t.again,
 	}
 
 	if t.node != nil {
 		resolved := t.node.Resolve()
-		host.Name, host.Address, host.User = t.node.Name, resolved.Host, loginUser(t.node)
+		s.Name, s.Address, s.User = t.node.Name, resolved.Host, loginUser(t.node)
 	}
+
+	return s, func() { t.dropTap(tap) }
+}
+
+func nodePath(n *store.Node) string {
+	return strings.Join(n.Path(), "/")
+}
+
+func nodeAt(path string, kind store.Kind) *store.Node {
+	var found *store.Node
+
+	connections.Root.Walk(func(n *store.Node) {
+		if found == nil && n.Kind == kind && nodePath(n) == path {
+			found = n
+		}
+	})
+
+	return found
+}
+
+func scriptHost(name string, log func(text string)) script.Host {
+	return script.Host{
+		Unsafe: settings.ScriptsUnsafe,
+		Log:    log,
+		Notify: func(text string) { onMain(func() { iup.Message(strings.TrimSuffix(name, ".lua"), text) }) },
+		Connections: func(group string) ([]script.Connection, error) {
+			return askMain(func() listed {
+				top := connections.Root
+				if group != "" {
+					if top = nodeAt(group, store.Group); top == nil {
+						return listed{nil, fmt.Errorf("there is no group %q", group)}
+					}
+				}
+
+				var list []script.Connection
+
+				top.Walk(func(n *store.Node) {
+					if n.Kind == store.Connection {
+						resolved := n.Resolve()
+						list = append(list, script.Connection{Name: n.Name, Path: nodePath(n), Address: resolved.Host, User: loginUser(n), Protocol: resolved.Protocol})
+					}
+				})
+
+				return listed{list, nil}
+			}).unpack()
+		},
+		Open: func(ctx context.Context, path string, background bool) (*script.Session, error) {
+			tap := script.NewTap()
+
+			t := askMain(func() *streamTab {
+				n := nodeAt(path, store.Connection)
+				if n == nil {
+					return nil
+				}
+
+				with := launch{background: background, tap: tap}
+
+				switch n.Resolve().Protocol {
+				case "ssh":
+					return openSSH(n, with)
+				case "telnet":
+					return openTelnet(n, with)
+				case "serial":
+					return openSerial(n, with)
+				}
+
+				return nil
+			})
+			if t == nil {
+				return nil, fmt.Errorf("%s was not opened; scripts drive SSH, Telnet and serial connections", path)
+			}
+
+			end := func() {
+				if background {
+					t.stop()
+				} else {
+					onMain(func() { closeSession(t.session) })
+				}
+			}
+
+			select {
+			case err := <-t.ready:
+				if err != nil {
+					end()
+
+					return nil, err
+				}
+			case <-ctx.Done():
+				end()
+
+				return nil, ctx.Err()
+			}
+
+			s, release := t.scriptSession(tap)
+			s.Close = end
+
+			context.AfterFunc(ctx, func() {
+				release()
+
+				if background {
+					t.stop()
+				}
+			})
+
+			return s, nil
+		},
+		Save: func(name, text string) (string, error) {
+			if err := os.MkdirAll(savedDir, 0o700); err != nil {
+				return "", err
+			}
+
+			path := filepath.Join(savedDir, filepath.Base(name))
+
+			return path, os.WriteFile(path, []byte(text), 0o600)
+		},
+	}
+}
+
+type listed struct {
+	list []script.Connection
+	err  error
+}
+
+func (l listed) unpack() ([]script.Connection, error) {
+	return l.list, l.err
+}
+
+func (t *streamTab) runScript(ctx context.Context, name string) {
+	source, err := os.ReadFile(filepath.Join(scriptsDir, filepath.Base(name)))
+	if err != nil {
+		t.print("\r\n\033[31mScript: " + err.Error() + "\033[0m\r\n")
+
+		return
+	}
+
+	s, release := t.scriptSession(nil)
+	defer release()
+
+	host := scriptHost(name, func(text string) { t.print("\r\n\033[2m" + name + ": " + crlf(text) + "\033[0m\r\n") })
+	host.Session = s
+
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 
 	if err := script.Run(ctx, name, string(source), host); err != nil && !errors.Is(err, context.Canceled) {
 		t.print("\r\n\033[31m" + crlf(err.Error()) + "\033[0m\r\n")
+	}
+}
+
+func runOn(n *store.Node, name string) {
+	source, err := os.ReadFile(filepath.Join(scriptsDir, filepath.Base(name)))
+	if err != nil {
+		iup.MessageError(iup.GetHandle("dlg"), err.Error())
+
+		return
+	}
+
+	term := iup.Terminal().SetAttributes("EXPAND=YES")
+	styleTerminal(term)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &session{title: strings.TrimSuffix(name, ".lua"), view: term, icon: "prompt", close: cancel}
+	s.since.Store(time.Now().Unix())
+	s.facts = func() [][2]string { return [][2]string{{"Kind", "Script"}, {"Started on", nodePath(n)}} }
+
+	addSession(s)
+
+	say := func(text string) {
+		onMain(func() {
+			if position(s) >= 0 {
+				term.SetAttribute("WRITE", text)
+			}
+		})
+	}
+
+	host := scriptHost(name, func(text string) { say(crlf(text) + "\r\n") })
+	host.Target = nodePath(n)
+
+	go func() {
+		defer cancel()
+
+		switch err := script.Run(ctx, name, string(source), host); {
+		case errors.Is(err, context.Canceled):
+		case err != nil:
+			say("\033[31m" + crlf(err.Error()) + "\033[0m\r\n")
+		default:
+			say("\033[2mThe script has finished.\033[0m\r\n")
+		}
+	}()
+}
+
+var (
+	engine     *script.Engine
+	stopEngine context.CancelFunc
+)
+
+func loadEngine() {
+	if stopEngine != nil {
+		stopEngine()
+	}
+
+	engine, stopEngine = nil, nil
+
+	source, err := os.ReadFile(filepath.Join(scriptsDir, startupScript))
+	if err != nil {
+		return
+	}
+
+	status := func(text string) {
+		onMain(func() {
+			iup.GetHandle("status").SetAttribute("TITLE", startupScript+": "+strings.ReplaceAll(text, "\n", " "))
+		})
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+
+	e, err := script.Start(ctx, startupScript, string(source), scriptHost(startupScript, status))
+	if err != nil {
+		cancel()
+		iup.MessageError(iup.GetHandle("dlg"), err.Error())
+
+		return
+	}
+
+	engine, stopEngine = e, cancel
+}
+
+func (t *streamTab) fire(event string) {
+	if e := engine; e != nil && e.Has(event) {
+		s, release := t.scriptSession(nil)
+		e.Fire(event, s, release)
+	}
+}
+
+func (t *streamTab) hooks(ctx context.Context) {
+	e := engine
+	if e == nil {
+		return
+	}
+
+	t.fire("connect")
+
+	patterns := e.Outputs()
+	if len(patterns) == 0 {
+		return
+	}
+
+	tap := t.addTap()
+
+	go func() {
+		defer t.dropTap(tap)
+
+		for {
+			i, matched, _, err := tap.Expect(ctx, patterns, time.Hour)
+			if errors.Is(err, script.ErrTimeout) {
+				continue
+			}
+
+			if err != nil {
+				return
+			}
+
+			s, release := t.scriptSession(nil)
+			e.Match(i, s, matched, release)
+		}
+	}()
+}
+
+func (t *streamTab) runAction(i int) {
+	if e := engine; e != nil {
+		s, release := t.scriptSession(nil)
+		e.Act(i, s, release)
 	}
 }

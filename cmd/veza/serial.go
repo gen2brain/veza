@@ -24,17 +24,17 @@ func serialTitle(s store.Settings) string {
 	return fmt.Sprintf("%s at %d %s", s.Device, baud, framing)
 }
 
-func openSerial(n *store.Node) {
+func openSerial(n *store.Node, with launch) *streamTab {
 	resolved := n.Resolve()
 
 	if resolved.Device == "" {
 		iup.MessageError(iup.GetHandle("dlg"), "The connection has no serial device.")
 
-		return
+		return nil
 	}
 
 	if !keepassReady(n) {
-		return
+		return nil
 	}
 
 	options, err := sessionOptions(n, resolved.Device, 0, loginUser(n))
@@ -43,12 +43,13 @@ func openSerial(n *store.Node) {
 			iup.MessageError(iup.GetHandle("dlg"), err.Error())
 		}
 
-		return
+		return nil
 	}
 
+	options.launch = with
 	options.breaks = true
 
-	openStream(n.Name, options, func(ctx context.Context, t *streamTab) (stream, error) {
+	return openStream(n.Name, options, func(ctx context.Context, t *streamTab) (stream, error) {
 		t.print("Opening " + serialTitle(resolved) + "...\r\n")
 
 		return serial.Open(resolved.Device, resolved.Baud, resolved.Framing)

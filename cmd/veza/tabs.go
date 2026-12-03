@@ -29,6 +29,7 @@ type session struct {
 	facts   func() [][2]string
 	remote  func() *sshconn.Client
 	play    func(name string)
+	act     func(i int)
 
 	onConnect string
 	macros    []store.Macro
@@ -57,15 +58,15 @@ func connect(n *store.Node) {
 
 		return
 	case "ssh":
-		openSSH(n)
+		openSSH(n, launch{})
 
 		return
 	case "telnet":
-		openTelnet(n)
+		openTelnet(n, launch{})
 
 		return
 	case "serial":
-		openSerial(n)
+		openSerial(n, launch{})
 
 		return
 	case "rdp":
@@ -399,6 +400,12 @@ func sessionEntries(s *session) []iup.Ihandle {
 		}
 
 		entries = append(entries, iup.Submenu("Run script", iup.Menu(list...)))
+	}
+
+	if s.act != nil && engine != nil {
+		for i, title := range engine.Actions() {
+			entries = append(entries, item(title, func() { s.act(i) }))
+		}
 	}
 
 	if s.remote != nil {

@@ -286,9 +286,7 @@ func treeMenu(tree iup.Ihandle, id int) int {
 
 	if n.Volatile {
 		if n.Kind == store.Connection {
-			menu := iup.Menu(item("Connect", func() { connect(n) }))
-			iup.Popup(menu, iup.MOUSEPOS, iup.MOUSEPOS)
-			iup.Destroy(menu)
+			popup([]iup.Ihandle{item("Connect", func() { connect(n) })})
 		}
 
 		return iup.DEFAULT
@@ -301,8 +299,18 @@ func treeMenu(tree iup.Ihandle, id int) int {
 		first = item("New connection here", func() { newNode(false) })
 	}
 
-	menu := iup.Menu(
-		first,
+	entries := []iup.Ihandle{first}
+
+	if names := scripts(); len(names) > 0 {
+		var list []iup.Ihandle
+		for _, name := range names {
+			list = append(list, item(strings.TrimSuffix(name, ".lua"), func() { runOn(n, name) }))
+		}
+
+		entries = append(entries, iup.Submenu("Run script", iup.Menu(list...)))
+	}
+
+	entries = append(entries,
 		iup.MenuSeparator(),
 		item("Edit", func() {
 			if editNode(n, n.Parent()) {
@@ -316,8 +324,7 @@ func treeMenu(tree iup.Ihandle, id int) int {
 		item("Delete", func() { deleteNode(n) }),
 	)
 
-	iup.Popup(menu, iup.MOUSEPOS, iup.MOUSEPOS)
-	iup.Destroy(menu)
+	popup(entries)
 	updateStatus()
 
 	return iup.DEFAULT

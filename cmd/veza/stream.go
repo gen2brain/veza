@@ -51,9 +51,10 @@ type streamTab struct {
 	connected atomic.Bool
 	log       *termlog.Writer
 
-	taps []*script.Tap
-	ctx  context.Context
-	fill func(text string) (string, error)
+	taps  []*script.Tap
+	ctx   context.Context
+	ready chan error
+	fill  func(text string) (string, error)
 }
 
 type streamOptions struct {
@@ -67,6 +68,12 @@ type streamOptions struct {
 	macros    []store.Macro
 	lookup    subst.Lookup
 	automation
+	launch
+}
+
+type launch struct {
+	background bool
+	tap        *script.Tap
 }
 
 const (
@@ -74,9 +81,13 @@ const (
 	retryLimit = time.Minute
 )
 
-func openStream(title string, options streamOptions, start func(ctx context.Context, t *streamTab) (stream, error)) {
-	term := iup.Terminal().SetAttributes("EXPAND=YES")
-	styleTerminal(term)
+func openStream(title string, options streamOptions, start func(ctx context.Context, t *streamTab) (stream, error)) *streamTab {
+	var term iup.Ihandle
+
+	if !options.background {
+		term = iup.Terminal().SetAttributes("EXPAND=YES")
+		styleTerminal(term)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -86,7 +97,13 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 	t.cluster = options.cluster
 	t.node = options.node
 	t.ctx = ctx
+	t.ready = make(chan error, 1)
 	t.play = func(name string) { go t.runScript(t.ctx, name) }
+	t.act = t.runAction
+
+	if options.tap != nil {
+		t.taps = []*script.Tap{options.tap}
+	}
 
 	if options.node != nil {
 		t.onConnect = options.node.Script
@@ -114,13 +131,16 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 		}
 	}
 
+	if options.background {
+		go t.run(ctx, options, start)
+
+		return t
+	}
+
 	term.SetCallback("INPUT_CB", iup.TerminalInputFunc(func(_ iup.Ihandle, data []byte) int {
 		if !t.connected.Load() {
 			if bytes.ContainsAny(data, "\r\n") {
-				select {
-				case t.wake <- struct{}{}:
-				default:
-				}
+				t.again()
 			}
 
 			return iup.DEFAULT
@@ -158,6 +178,22 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 	addSession(t.session)
 
 	go t.run(ctx, options, start)
+
+	return t
+}
+
+func (t *streamTab) signal(err error) {
+	select {
+	case t.ready <- err:
+	default:
+	}
+}
+
+func (t *streamTab) again() {
+	select {
+	case t.wake <- struct{}{}:
+	default:
+	}
 }
 
 func (t *streamTab) send(f func(stream)) {
@@ -168,6 +204,10 @@ func (t *streamTab) send(f func(stream)) {
 }
 
 func (t *streamTab) size() (int, int) {
+	if t.term == 0 {
+		return 80, 24
+	}
+
 	return t.term.GetInt("COLUMNS"), t.term.GetInt("LINES")
 }
 
@@ -205,6 +245,7 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 				return
 			}
 
+			t.signal(err)
 			t.print("\r\n\033[31m" + err.Error() + "\033[0m\r\n")
 		} else {
 			t.serve(ctx, s, options.rules, options.fill)
@@ -235,6 +276,12 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 		}
 
 		t.flushLog()
+
+		if t.term == 0 {
+			t.stop()
+
+			return
+		}
 
 		if time.Since(began) > retryLimit {
 			delay = retryFirst
@@ -288,17 +335,21 @@ func (t *streamTab) serve(ctx context.Context, s stream, rules []expect.Rule, fi
 	t.connected.Store(true)
 	t.since.Store(time.Now().Unix())
 	t.fill = fill
+	t.signal(nil)
+
+	running, stop := context.WithCancel(ctx)
+	defer stop()
 
 	if t.onConnect != "" {
-		running, stop := context.WithCancel(ctx)
-		defer stop()
-
 		go t.runScript(running, t.onConnect)
 	}
+
+	t.hooks(running)
 
 	defer func() {
 		t.connected.Store(false)
 		t.since.Store(0)
+		t.fire("disconnect")
 	}()
 
 	for {
@@ -406,6 +457,12 @@ func (t *streamTab) output(data []byte) {
 		t.log.Write(data)
 	}
 
+	if t.term == 0 {
+		t.mu.Unlock()
+
+		return
+	}
+
 	t.pending = append(t.pending, data...)
 	schedule := !t.scheduled
 	t.scheduled = true
@@ -455,8 +512,13 @@ func (t *streamTab) flush() {
 func (t *streamTab) stop() {
 	t.mu.Lock()
 	t.closed = true
+	taps := t.taps
 	t.room.Broadcast()
 	t.mu.Unlock()
+
+	for _, tap := range taps {
+		tap.Close()
+	}
 
 	t.cancel()
 }
