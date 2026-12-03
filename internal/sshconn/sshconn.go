@@ -70,7 +70,8 @@ func Unreachable(err error) bool {
 type Client struct {
 	*ssh.Client
 
-	agent   net.Conn
+	agent   io.Closer
+	relay   io.Closer
 	forward bool
 
 	wantX11   bool
@@ -90,12 +91,12 @@ func (c *Config) address() string {
 	return net.JoinHostPort(c.Host, strconv.Itoa(port))
 }
 
-func (c *Config) signers(agentConn *net.Conn) func() ([]ssh.Signer, error) {
+func (c *Config) signers(agentConn *io.Closer) func() ([]ssh.Signer, error) {
 	return func() ([]ssh.Signer, error) {
 		var out []ssh.Signer
 
-		if sock := os.Getenv("SSH_AUTH_SOCK"); c.Agent && sock != "" {
-			if conn, err := net.Dial("unix", sock); err == nil {
+		if c.Agent {
+			if conn, err := openAgent(); err == nil {
 				*agentConn = conn
 
 				if list, err := agent.NewClient(conn).Signers(); err == nil {
@@ -256,14 +257,17 @@ func Dial(ctx context.Context, cfg *Config) (*Client, error) {
 
 	client.wantX11, client.x11Setup = cfg.ForwardX11, localX11
 
-	if sock := os.Getenv("SSH_AUTH_SOCK"); cfg.ForwardAgent && sock != "" {
-		if err := agent.ForwardToRemote(client.Client, sock); err != nil {
+	if cfg.ForwardAgent {
+		relay, err := forwardAgent(client.Client)
+
+		switch {
+		case err == nil:
+			client.relay, client.forward = relay, true
+		case !errors.Is(err, errNoAgent):
 			client.Close()
 
 			return nil, fmt.Errorf("sshconn: agent forwarding: %w", err)
 		}
-
-		client.forward = true
 	}
 
 	return client, nil
@@ -273,6 +277,10 @@ func Dial(ctx context.Context, cfg *Config) (*Client, error) {
 func (c *Client) Close() error {
 	if c.agent != nil {
 		c.agent.Close()
+	}
+
+	if c.relay != nil {
+		c.relay.Close()
 	}
 
 	return c.Client.Close()
