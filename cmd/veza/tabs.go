@@ -59,6 +59,10 @@ func connect(n *store.Node) {
 		openRDP(n)
 
 		return
+	case "vnc":
+		openVNC(n)
+
+		return
 	}
 
 	iup.GetHandle("status").SetAttribute("TITLE", fmt.Sprintf("%s is not implemented yet", s.Protocol))
