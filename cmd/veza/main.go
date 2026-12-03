@@ -1,6 +1,7 @@
 package main
 
 import (
+	"flag"
 	"log"
 	"path/filepath"
 
@@ -18,7 +19,22 @@ var connections *store.Store
 
 func init() { iup.EntryPoint(main) }
 
+type names []string
+
+func (n *names) String() string { return "" }
+
+func (n *names) Set(v string) error {
+	*n = append(*n, v)
+
+	return nil
+}
+
 func main() {
+	var start names
+
+	flag.Var(&start, "connect", "open the connection with this name or identifier at start, can be repeated")
+	flag.Parse()
+
 	iup.Open()
 	defer iup.Close()
 
@@ -45,6 +61,15 @@ func main() {
 
 	iup.Show(dlg)
 	fillTree()
+
+	for _, name := range start {
+		if n := lookup(name); n != nil {
+			connect(n)
+		} else {
+			log.Printf("no connection named %q", name)
+		}
+	}
+
 	updateStatus()
 
 	iup.MainLoop()
@@ -54,4 +79,20 @@ func save() {
 	if err := connections.Save(); err != nil {
 		iup.MessageError(iup.GetHandle("dlg"), err.Error())
 	}
+}
+
+func lookup(name string) *store.Node {
+	if n := connections.Find(name); n != nil {
+		return n
+	}
+
+	var found *store.Node
+
+	connections.Root.Walk(func(n *store.Node) {
+		if found == nil && n.Kind == store.Connection && n.Name == name {
+			found = n
+		}
+	})
+
+	return found
 }
