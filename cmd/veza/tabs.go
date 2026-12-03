@@ -11,6 +11,7 @@ import (
 type session struct {
 	title string
 	view  iup.Ihandle
+	close func()
 }
 
 var sessions []*session
@@ -21,8 +22,14 @@ func connect(n *store.Node) {
 	}
 
 	s := n.Resolve()
-	if s.Protocol == "shell" {
+
+	switch s.Protocol {
+	case "shell":
 		openShell(n.Name, s.Host)
+
+		return
+	case "ssh":
+		openSSH(n)
 
 		return
 	}
@@ -124,6 +131,11 @@ func closeSession(s *session) {
 	}
 
 	sessions = append(sessions[:pos], sessions[pos+1:]...)
+
+	if s.close != nil {
+		s.close()
+	}
+
 	iup.Destroy(s.view)
 	iup.Refresh(iup.GetHandle("dlg"))
 	updateStatus()
@@ -138,6 +150,10 @@ func closeSessions() {
 func tabClosed(_ iup.Ihandle, pos int) int {
 	if pos < 0 || pos >= len(sessions) {
 		return iup.IGNORE
+	}
+
+	if s := sessions[pos]; s.close != nil {
+		s.close()
 	}
 
 	sessions = append(sessions[:pos], sessions[pos+1:]...)

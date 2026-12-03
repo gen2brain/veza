@@ -34,6 +34,7 @@ func main() {
 	}
 
 	dlg := mainDialog()
+	initMainLoop(dlg)
 	dlg.SetCallback("CLOSE_CB", iup.CloseFunc(func(iup.Ihandle) int {
 		closeSessions()
 

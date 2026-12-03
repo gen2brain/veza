@@ -45,7 +45,10 @@ func editNode(n, parent *store.Node) bool {
 	protocol.SetAttribute("VALUE", choice)
 
 	host := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.Host)
-	port := iup.Text().SetAttributes("VISIBLECOLUMNS=6, MASK=/d*").SetAttribute("CUEBANNER", "inherited")
+	port := iup.Text().SetAttributes("VISIBLECOLUMNS=6, MASK=/d*")
+	if inherited.Port != 0 {
+		port.SetAttribute("CUEBANNER", inherited.Port)
+	}
 	user := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("CUEBANNER", inherited.User)
 
 	if n.Port != 0 {

@@ -1,0 +1,491 @@
+package sshconn
+
+import (
+	"bufio"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/binary"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
+)
+
+type server struct {
+	listener net.Listener
+	hostKey  ssh.Signer
+	userKey  ssh.PublicKey
+	requests atomic.Int32
+
+	mu      sync.Mutex
+	started []string
+}
+
+func newKey(t *testing.T) (ssh.Signer, ed25519.PrivateKey) {
+	t.Helper()
+
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	signer, err := ssh.NewSignerFromKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return signer, private
+}
+
+func startServer(t *testing.T, userKey ssh.PublicKey) *server {
+	t.Helper()
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	hostKey, _ := newKey(t)
+	s := &server{listener: listener, hostKey: hostKey, userKey: userKey}
+
+	t.Cleanup(func() { listener.Close() })
+
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+
+			go s.serve(conn)
+		}
+	}()
+
+	return s
+}
+
+func (s *server) config() *ssh.ServerConfig {
+	config := &ssh.ServerConfig{
+		PasswordCallback: func(meta ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
+			if meta.User() == "user" && string(password) == "secret" {
+				return nil, nil
+			}
+
+			return nil, errors.New("wrong password")
+		},
+		PublicKeyCallback: func(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+			if s.userKey != nil && meta.User() == "user" && string(key.Marshal()) == string(s.userKey.Marshal()) {
+				return nil, nil
+			}
+
+			return nil, errors.New("unknown key")
+		},
+		KeyboardInteractiveCallback: func(meta ssh.ConnMetadata, ask ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+			answers, err := ask("", "test", []string{"Code: "}, []bool{true})
+			if err != nil || len(answers) != 1 || answers[0] != "1234" || meta.User() != "token" {
+				return nil, errors.New("wrong code")
+			}
+
+			return nil, nil
+		},
+		BannerCallback: func(ssh.ConnMetadata) string { return "welcome to the test server\n" },
+	}
+	config.AddHostKey(s.hostKey)
+
+	return config
+}
+
+func (s *server) serve(conn net.Conn) {
+	defer conn.Close()
+
+	sc, chans, reqs, err := ssh.NewServerConn(conn, s.config())
+	if err != nil {
+		return
+	}
+	defer sc.Close()
+
+	go func() {
+		for r := range reqs {
+			s.requests.Add(1)
+
+			if r.WantReply {
+				r.Reply(true, nil)
+			}
+		}
+	}()
+
+	for ch := range chans {
+		if ch.ChannelType() != "session" {
+			ch.Reject(ssh.UnknownChannelType, "no")
+
+			continue
+		}
+
+		channel, requests, err := ch.Accept()
+		if err != nil {
+			return
+		}
+
+		go s.session(channel, requests)
+	}
+}
+
+func (s *server) session(channel ssh.Channel, requests <-chan *ssh.Request) {
+	defer channel.Close()
+
+	for r := range requests {
+		switch r.Type {
+		case "pty-req":
+			n := binary.BigEndian.Uint32(r.Payload)
+			term := string(r.Payload[4 : 4+n])
+			cols := binary.BigEndian.Uint32(r.Payload[4+n:])
+			rows := binary.BigEndian.Uint32(r.Payload[8+n:])
+
+			s.mu.Lock()
+			s.started = append(s.started, fmt.Sprintf("%s %dx%d", term, cols, rows))
+			s.mu.Unlock()
+
+			r.Reply(true, nil)
+		case "window-change":
+			fmt.Fprintf(channel, "size %dx%d\r\n", binary.BigEndian.Uint32(r.Payload), binary.BigEndian.Uint32(r.Payload[4:]))
+		case "shell":
+			r.Reply(true, nil)
+
+			go func() {
+				fmt.Fprint(channel, "ready\r\n")
+				fmt.Fprint(channel.Stderr(), "on stderr\r\n")
+
+				lines := bufio.NewScanner(channel)
+				for lines.Scan() {
+					if lines.Text() == "exit" {
+						channel.SendRequest("exit-status", false, []byte{0, 0, 0, 3})
+						channel.Close()
+
+						return
+					}
+
+					fmt.Fprintf(channel, "echo %s\r\n", lines.Text())
+				}
+			}()
+		default:
+			if r.WantReply {
+				r.Reply(false, nil)
+			}
+		}
+	}
+}
+
+func (s *server) config2(t *testing.T) (*Config, *HostKeys, *int) {
+	t.Helper()
+
+	host, port, _ := net.SplitHostPort(s.listener.Addr().String())
+
+	asked := 0
+	keys := &HostKeys{
+		Path:    filepath.Join(t.TempDir(), "sub", "known_hosts"),
+		Unknown: func(string, ssh.PublicKey) bool { asked++; return true },
+	}
+
+	cfg := &Config{Host: host, User: "user", HostKeys: keys}
+	fmt.Sscan(port, &cfg.Port)
+
+	return cfg, keys, &asked
+}
+
+func dial(t *testing.T, cfg *Config) *Client {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	c, err := Dial(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { c.Close() })
+
+	return c
+}
+
+func until(t *testing.T, r *bufio.Reader, want string) string {
+	t.Helper()
+
+	var seen strings.Builder
+
+	for !strings.Contains(seen.String(), want) {
+		line, err := r.ReadString('\n')
+		seen.WriteString(line)
+
+		if err != nil {
+			t.Fatalf("waiting for %q: %v, got %q", want, err, seen.String())
+		}
+	}
+
+	return seen.String()
+}
+
+func TestPasswordShell(t *testing.T) {
+	s := startServer(t, nil)
+	cfg, _, asked := s.config2(t)
+
+	tries := 0
+	cfg.Password = func() (string, error) {
+		tries++
+		if tries == 1 {
+			return "wrong", nil
+		}
+
+		return "secret", nil
+	}
+
+	var banner string
+	cfg.Banner = func(text string) { banner += text }
+
+	c := dial(t, cfg)
+
+	if tries != 2 || *asked != 1 || !strings.Contains(banner, "welcome") {
+		t.Errorf("password asked %d times, host key asked %d times, banner %q", tries, *asked, banner)
+	}
+
+	shell, err := c.Shell("xterm-256color", 100, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shell.Close()
+
+	r := bufio.NewReader(shell)
+
+	if got := until(t, r, "on stderr"); !strings.Contains(got, "ready") {
+		t.Errorf("start: %q", got)
+	}
+
+	fmt.Fprint(shell, "hello\n")
+	until(t, r, "echo hello")
+
+	if err := shell.Resize(132, 43); err != nil {
+		t.Fatal(err)
+	}
+
+	until(t, r, "size 132x43")
+
+	fmt.Fprint(shell, "exit\n")
+
+	var status *ssh.ExitError
+	if err := shell.Wait(); !errors.As(err, &status) || status.ExitStatus() != 3 {
+		t.Errorf("exit: %v", err)
+	}
+
+	if _, err := r.ReadString('\n'); err != io.EOF {
+		t.Errorf("after the end: %v", err)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if len(s.started) != 1 || s.started[0] != "xterm-256color 100x30" {
+		t.Errorf("pty requests: %v", s.started)
+	}
+}
+
+func TestWrongPassword(t *testing.T) {
+	s := startServer(t, nil)
+	cfg, _, _ := s.config2(t)
+
+	tries := 0
+	cfg.Password = func() (string, error) { tries++; return "wrong", nil }
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if c, err := Dial(ctx, cfg); err == nil {
+		c.Close()
+		t.Fatal("connected with a wrong password")
+	}
+
+	if tries != passwordTries {
+		t.Errorf("asked %d times", tries)
+	}
+}
+
+func TestKeyFile(t *testing.T) {
+	signer, private := newKey(t)
+	s := startServer(t, signer.PublicKey())
+	cfg, _, _ := s.config2(t)
+
+	dir := t.TempDir()
+
+	plain, err := ssh.MarshalPrivateKey(private, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	locked, err := ssh.MarshalPrivateKeyWithPassphrase(private, "", []byte("phrase"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	os.WriteFile(filepath.Join(dir, "plain"), pem.EncodeToMemory(plain), 0o600)
+	os.WriteFile(filepath.Join(dir, "locked"), pem.EncodeToMemory(locked), 0o600)
+
+	cfg.Keys = []string{filepath.Join(dir, "plain")}
+	dial(t, cfg)
+
+	asked := ""
+	cfg.Keys = []string{filepath.Join(dir, "locked")}
+	cfg.Passphrase = func(file string) ([]byte, error) { asked = file; return []byte("phrase"), nil }
+	dial(t, cfg)
+
+	if asked != cfg.Keys[0] {
+		t.Errorf("passphrase asked for %q", asked)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	cfg.Passphrase = func(string) ([]byte, error) { return []byte("other"), nil }
+	if c, err := Dial(ctx, cfg); err == nil {
+		c.Close()
+		t.Error("connected with a wrong passphrase")
+	}
+
+	cfg.Keys = []string{filepath.Join(dir, "missing")}
+	if c, err := Dial(ctx, cfg); err == nil {
+		c.Close()
+		t.Error("connected with a missing key file")
+	}
+}
+
+func TestChallenge(t *testing.T) {
+	s := startServer(t, nil)
+	cfg, _, _ := s.config2(t)
+	cfg.User = "token"
+
+	var question string
+	cfg.Challenge = func(_, _ string, questions []string, _ []bool) ([]string, error) {
+		if len(questions) == 0 {
+			return nil, nil
+		}
+
+		question = questions[0]
+
+		return []string{"1234"}, nil
+	}
+
+	dial(t, cfg)
+
+	if question != "Code: " {
+		t.Errorf("question %q", question)
+	}
+}
+
+func TestHostKeys(t *testing.T) {
+	s := startServer(t, nil)
+	cfg, keys, asked := s.config2(t)
+	cfg.Password = func() (string, error) { return "secret", nil }
+
+	keys.Unknown = func(string, ssh.PublicKey) bool { *asked++; return false }
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if _, err := Dial(ctx, cfg); !errors.Is(err, ErrHostKeyRejected) {
+		t.Fatalf("rejected key: %v", err)
+	}
+
+	if _, err := os.Stat(keys.Path); err == nil {
+		t.Error("a rejected key was written")
+	}
+
+	keys.Unknown = func(string, ssh.PublicKey) bool { *asked++; return true }
+	dial(t, cfg)
+	dial(t, cfg)
+
+	if *asked != 2 {
+		t.Errorf("asked %d times, want once rejected and once accepted", *asked)
+	}
+
+	data, _ := os.ReadFile(keys.Path)
+	if info, _ := os.Stat(keys.Path); info == nil || info.Mode().Perm() != 0o600 || strings.Count(string(data), "\n") != 1 {
+		t.Errorf("known_hosts: %q", data)
+	}
+
+	other := startServer(t, nil)
+	otherHost, otherPort, _ := net.SplitHostPort(other.listener.Addr().String())
+	line := knownhosts.Line([]string{knownhosts.Normalize(net.JoinHostPort(otherHost, otherPort))}, s.hostKey.PublicKey())
+	os.WriteFile(keys.Path, []byte(strings.TrimSuffix(string(data), "\n")+"\n"+line), 0o600)
+
+	changedCfg := *cfg
+	fmt.Sscan(otherPort, &changedCfg.Port)
+
+	var changed *ChangedError
+	if _, err := Dial(ctx, &changedCfg); !errors.As(err, &changed) || len(changed.Want) != 1 || changed.Want[0].Line != 2 {
+		t.Errorf("changed key: %v", err)
+	}
+
+	if *asked != 2 {
+		t.Errorf("a changed key was offered for acceptance")
+	}
+
+	if got := keys.algorithms(net.JoinHostPort(cfg.Host, fmt.Sprint(cfg.Port)), s.listener.Addr()); len(got) != 1 || got[0] != ssh.KeyAlgoED25519 {
+		t.Errorf("algorithms for a known host: %v", got)
+	}
+
+	if got := keys.algorithms("unknown.example:22", s.listener.Addr()); got != nil {
+		t.Errorf("algorithms for an unknown host: %v", got)
+	}
+}
+
+func TestCancelAndKeepalive(t *testing.T) {
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+
+	host, port, _ := net.SplitHostPort(silent.Addr().String())
+	cfg := &Config{Host: host, User: "user", HostKeys: &HostKeys{Path: filepath.Join(t.TempDir(), "known_hosts")}}
+	fmt.Sscan(port, &cfg.Port)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	if _, err := Dial(ctx, cfg); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 3*time.Second {
+		t.Errorf("silent server: %v after %v", err, time.Since(start))
+	}
+
+	s := startServer(t, nil)
+	live, _, _ := s.config2(t)
+	live.Password = func() (string, error) { return "secret", nil }
+	c := dial(t, live)
+
+	alive, stop := context.WithTimeout(context.Background(), 350*time.Millisecond)
+	defer stop()
+
+	if err := c.Keepalive(alive, 100*time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("keepalive: %v", err)
+	}
+
+	if n := s.requests.Load(); n < 2 {
+		t.Errorf("%d keepalive requests reached the server", n)
+	}
+
+	c.Close()
+
+	if err := c.Keepalive(context.Background(), 20*time.Millisecond); err == nil {
+		t.Error("keepalive on a closed connection gave no error")
+	}
+}
