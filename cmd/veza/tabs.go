@@ -32,6 +32,10 @@ func connect(n *store.Node) {
 		openSSH(n)
 
 		return
+	case "telnet":
+		openTelnet(n)
+
+		return
 	}
 
 	iup.GetHandle("status").SetAttribute("TITLE", fmt.Sprintf("%s is not implemented yet", s.Protocol))

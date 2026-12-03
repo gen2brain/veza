@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -169,7 +171,7 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 
 		var timer <-chan time.Time
 
-		if options.reconnect && (dropped || sshconn.Unreachable(err)) {
+		if options.reconnect && (dropped || unreachable(err)) {
 			t.print(fmt.Sprintf("\033[2mReconnecting in %d seconds, press Enter to do it now.\033[0m\r\n", int(delay.Seconds())))
 			timer = time.After(delay)
 			delay = min(2*delay, retryLimit)
@@ -189,6 +191,12 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 			return
 		}
 	}
+}
+
+func unreachable(err error) bool {
+	var dial *net.OpError
+
+	return sshconn.Unreachable(err) || errors.As(err, &dial) && dial.Op == "dial"
 }
 
 func (t *streamTab) flushLog() {
