@@ -80,6 +80,8 @@ type Settings struct {
 	Font      string `json:"font,omitempty"`
 	FontSize  int    `json:"font_size,omitempty"`
 	Backspace string `json:"backspace,omitempty"`
+	// TabTitle is the template of the tab title; empty takes the preference.
+	TabTitle string `json:"tab_title,omitempty"`
 }
 
 const (
@@ -467,6 +469,10 @@ func (n *Node) Inherit() Settings {
 
 		if out.Backspace == "" {
 			out.Backspace = p.Backspace
+		}
+
+		if out.TabTitle == "" {
+			out.TabTitle = p.TabTitle
 		}
 	}
 

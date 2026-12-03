@@ -36,6 +36,16 @@ func editNode(n, parent *store.Node) bool {
 
 	name := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.Name)
 
+	tabTitle := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.TabTitle)
+	tabTitle.SetAttribute("TIP", "What the tab shows. <NAME> is this name, <WINDOW> the title the remote program reports, also <USER>, <HOST>, <PORT>. "+
+		"For example \"<NAME>\" keeps the name whatever the remote sets, \"<NAME>: <WINDOW>\" shows both. Empty takes the title of the group, then of the preferences.")
+
+	if inherited.TabTitle != "" {
+		tabTitle.SetAttribute("CUEBANNER", inherited.TabTitle)
+	} else {
+		tabTitle.SetAttribute("CUEBANNER", settings.TabTitle)
+	}
+
 	protocol := iup.List().SetAttributes("DROPDOWN=YES, VISIBLEITEMS=8, EXPAND=HORIZONTAL")
 	iup.SetAttributeId(protocol, "", 1, fmt.Sprintf("Inherited (%s)", inherited.Protocol))
 
@@ -339,7 +349,7 @@ func editNode(n, parent *store.Node) bool {
 
 	pages := []page{
 		{"General", general, iup.Vbox(
-			frame("Connection", "Name", name, "Protocol", protocol),
+			frame("Connection", "Name", name, "Protocol", protocol, "Tab title", tabTitle),
 			target,
 		).SetAttributes("GAP=10")},
 		{"Login", "Keys, passwords and the way to the host.", iup.Vbox(
@@ -493,6 +503,7 @@ func editNode(n, parent *store.Node) bool {
 
 	if accepted {
 		n.Name = strings.TrimSpace(iup.GetAttribute(name, "VALUE"))
+		n.TabTitle = strings.TrimSpace(iup.GetAttribute(tabTitle, "VALUE"))
 		n.Protocol = ""
 
 		if v := protocol.GetInt("VALUE"); v >= 2 && v-2 < len(store.Protocols) {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Appearances the application can take.
@@ -31,6 +32,8 @@ type Prefs struct {
 	// CloseToTray keeps the application and its sessions running in the notification area when the window is closed.
 	CloseToTray bool `json:"close_to_tray"`
 
+	// TabTitle is the template of tab titles, with <NAME>, <WINDOW>, <USER>, <HOST> and <PORT>.
+	TabTitle string `json:"tab_title"`
 	// Notify shows desktop notifications about sessions that are not in view.
 	Notify bool `json:"notify"`
 
@@ -84,6 +87,7 @@ func Default() Prefs {
 		ConfirmClose:   true,
 		Tray:           true,
 		Notify:         true,
+		TabTitle:       "<WINDOW>",
 		FontSize:       11,
 		Scrollback:     10000,
 		Cursor:         "block",
@@ -108,6 +112,10 @@ func member(list []string, v string) bool {
 // Normalize replaces values that are out of range with the defaults.
 func (p *Prefs) Normalize() {
 	d := Default()
+
+	if strings.TrimSpace(p.TabTitle) == "" {
+		p.TabTitle = d.TabTitle
+	}
 
 	if !member(Appearances, p.Appearance) {
 		p.Appearance = d.Appearance

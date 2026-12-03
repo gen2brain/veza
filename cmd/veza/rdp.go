@@ -167,6 +167,8 @@ func openRDP(n *store.Node) {
 	t.close = t.stop
 	t.icon = "window"
 	t.node = n
+	t.lookup = variables(n, resolved.Host, resolved.Port, userName, false)
+	t.compose()
 	t.facts = func() [][2]string {
 		var rows [][2]string
 

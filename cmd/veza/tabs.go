@@ -18,6 +18,8 @@ import (
 
 type session struct {
 	title   string
+	name    string
+	window  string
 	view    iup.Ihandle
 	close   func()
 	cluster string
@@ -100,7 +102,8 @@ func openShell(title, command string, n *store.Node) {
 		return
 	}
 
-	s := &session{title: title, view: term, icon: "prompt", node: n}
+	s := &session{name: title, view: term, icon: "prompt", node: n}
+	s.compose()
 	s.since.Store(time.Now().Unix())
 	s.facts = func() [][2]string {
 		rows := [][2]string{{"Kind", "Local shell"}}
@@ -114,7 +117,8 @@ func openShell(title, command string, n *store.Node) {
 
 	term.SetCallback("TITLECHANGED_CB", iup.TerminalTitleChangedFunc(func(_ iup.Ihandle, text string) int {
 		if text != "" {
-			s.title = text
+			s.window = text
+			s.compose()
 			retitle(s)
 		}
 
@@ -230,6 +234,18 @@ func tabTitle(s *session) string {
 	}
 
 	return short(s.title)
+}
+
+func (s *session) compose() {
+	template := settings.TabTitle
+
+	if s.node != nil {
+		if own := s.node.Resolve().TabTitle; own != "" {
+			template = own
+		}
+	}
+
+	s.title = subst.Title(template, s.name, s.window, s.lookup)
 }
 
 func retitle(s *session) {

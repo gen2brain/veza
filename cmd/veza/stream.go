@@ -94,7 +94,7 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 
 	ctx, cancel := context.WithCancel(context.Background())
 
-	t := &streamTab{session: &session{title: title, view: term, icon: "terminal"}, term: term, cancel: cancel, input: make(chan func(stream), inputQueue), wake: make(chan struct{}, 1)}
+	t := &streamTab{session: &session{name: title, view: term, icon: "terminal"}, term: term, cancel: cancel, input: make(chan func(stream), inputQueue), wake: make(chan struct{}, 1)}
 	t.room = sync.NewCond(&t.mu)
 	t.close = t.stop
 	t.cluster = options.cluster
@@ -150,6 +150,7 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 	}
 	t.macros = options.macros
 	t.lookup = options.lookup
+	t.compose()
 	t.typeIn = func(data []byte) {
 		if t.connected.Load() {
 			data = bytes.Clone(data)
@@ -184,7 +185,8 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 	}))
 	term.SetCallback("TITLECHANGED_CB", iup.TerminalTitleChangedFunc(func(_ iup.Ihandle, text string) int {
 		if text != "" {
-			t.title = text
+			t.window = text
+			t.compose()
 			retitle(t.session)
 		}
 

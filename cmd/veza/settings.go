@@ -189,6 +189,9 @@ func showSettings() {
 
 	appearance := dropdown(prefs.Appearances, settings.Appearance)
 	startShell := toggle(settings.StartShell)
+	tabTitle := iup.Text().SetAttributes("VISIBLECOLUMNS=20").SetAttribute("VALUE", settings.TabTitle)
+	tabTitle.SetAttribute("TIP", "What a tab shows unless the connection or its group says otherwise. <WINDOW> is the title the remote program reports (the name until then), "+
+		"<NAME> the name of the connection; also <USER>, <HOST>, <PORT>.")
 	confirmClose := toggle(settings.ConfirmClose)
 	trayIcon := toggle(settings.Tray)
 	closeToTray := toggle(settings.CloseToTray)
@@ -301,7 +304,7 @@ func showSettings() {
 
 	pages := []page{
 		{"General", "How the application starts and looks.", iup.Vbox(
-			frame("Window", "Appearance", appearance, "Local shell at start", startShell, "Ask before closing sessions", confirmClose),
+			frame("Window", "Appearance", appearance, "Local shell at start", startShell, "Tab title", tabTitle, "Ask before closing sessions", confirmClose),
 			frame("Notification area", "Show an icon", trayIcon, "Keep running when the window is closed", closeToTray, "Desktop notifications", notifySessions),
 		).SetAttributes("GAP=10")},
 		{"Terminal", "Font, history and cursor of every terminal.", iup.Vbox(
@@ -356,6 +359,7 @@ func showSettings() {
 		next := settings
 		next.Appearance = picked(appearance, prefs.Appearances)
 		next.StartShell = isOn(startShell)
+		next.TabTitle = iup.GetAttribute(tabTitle, "VALUE")
 		next.ConfirmClose = isOn(confirmClose)
 		next.Tray = isOn(trayIcon)
 		next.CloseToTray = isOn(closeToTray)
@@ -442,6 +446,11 @@ func showSettings() {
 	loadEngine()
 
 	for _, s := range sessions {
+		if s.name != "" {
+			s.compose()
+			retitle(s)
+		}
+
 		if iup.GetClassName(s.focus) == "terminal" {
 			styleTerminal(s.focus, s.node)
 		}

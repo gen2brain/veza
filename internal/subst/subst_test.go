@@ -43,3 +43,40 @@ func TestExpand(t *testing.T) {
 		t.Error("a failing variable gave no error")
 	}
 }
+
+func TestTitle(t *testing.T) {
+	lookup := func(kind, argument string) (string, bool, error) {
+		switch kind {
+		case "HOST":
+			return "10.0.0.2", true, nil
+		case "USER":
+			return "admin", true, nil
+		case "GV":
+			return "", true, errors.New("no such variable")
+		case "PASS":
+			return "s3cret", true, nil
+		}
+
+		return "", false, nil
+	}
+
+	for _, tc := range []struct{ template, window, want string }{
+		{"<WINDOW>", "", "core"},
+		{"<WINDOW>", "vim notes", "vim notes"},
+		{"<NAME>", "vim notes", "core"},
+		{"<NAME>: <WINDOW>", "top", "core: top"},
+		{"<USER>@<HOST>", "x", "admin@10.0.0.2"},
+		{"<NAME> <PASS>", "x", "core <PASS>"},
+		{"<GV:missing>", "x", "core"},
+		{"  ", "x", "core"},
+		{"lab <b>", "x", "lab <b>"},
+	} {
+		if got := Title(tc.template, "core", tc.window, lookup); got != tc.want {
+			t.Errorf("%q with %q: %q, want %q", tc.template, tc.window, got, tc.want)
+		}
+	}
+
+	if got := Title("<HOST> <NAME>", "Shell", "", nil); got != "<HOST> Shell" {
+		t.Errorf("without a lookup: %q", got)
+	}
+}

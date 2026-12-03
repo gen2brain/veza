@@ -67,3 +67,30 @@ func name(kind string) bool {
 
 	return true
 }
+
+var titleKinds = map[string]bool{"IP": true, "HOST": true, "PORT": true, "USER": true, "UUID": true, "DATE": true, "TIME": true, "GV": true, "ENV": true}
+
+// Title expands the tab title template: <WINDOW> is the title the remote program reports, or the name before it does.
+func Title(template, name, window string, lookup Lookup) string {
+	if window == "" {
+		window = name
+	}
+
+	out, err := Expand(template, func(kind, argument string) (string, bool, error) {
+		switch {
+		case kind == "WINDOW":
+			return window, true, nil
+		case kind == "NAME" || kind == "TITLE":
+			return name, true, nil
+		case titleKinds[kind] && lookup != nil:
+			return lookup(kind, argument)
+		}
+
+		return "", false, nil
+	})
+	if err != nil || strings.TrimSpace(out) == "" {
+		return name
+	}
+
+	return out
+}
