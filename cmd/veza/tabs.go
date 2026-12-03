@@ -19,9 +19,14 @@ type session struct {
 	close   func()
 	cluster string
 	typeIn  func(data []byte)
-	signal  func()
+	actions []action
 	macros  []store.Macro
 	lookup  subst.Lookup
+}
+
+type action struct {
+	title string
+	run   func()
 }
 
 var sessions []*session
@@ -318,8 +323,12 @@ func tabMenu(_ iup.Ihandle, pos int) int {
 		entries = append(entries, iup.Submenu("Cluster", iup.Menu(choices...)), iup.Separator())
 	}
 
-	if s.signal != nil {
-		entries = append(entries, item("Send break", s.signal), iup.Separator())
+	if len(s.actions) > 0 {
+		for _, a := range s.actions {
+			entries = append(entries, item(a.title, a.run))
+		}
+
+		entries = append(entries, iup.Separator())
 	}
 
 	entries = append(entries, item("Close", func() { closeSession(s) }))

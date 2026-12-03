@@ -166,6 +166,26 @@ func sshHops(n *store.Node) ([]*store.Node, error) {
 	return out, nil
 }
 
+func jumpHops(n *store.Node) ([]*store.Node, error) {
+	saved, err := connections.Jumps(n)
+	if err != nil {
+		return nil, err
+	}
+
+	var out []*store.Node
+
+	for _, hop := range saved {
+		before, err := configHops(hop, 0)
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(append(out, before...), hop)
+	}
+
+	return out, nil
+}
+
 func configHops(n *store.Node, depth int) ([]*store.Node, error) {
 	if depth > maxHops {
 		return nil, fmt.Errorf("too many jump hosts on the way to %q", n.Name)

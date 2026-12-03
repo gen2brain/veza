@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"image"
@@ -41,7 +43,10 @@ type rdpTab struct {
 	scheduled bool
 	message   string
 
-	client *rdp.Client
+	client  *rdp.Client
+	cursors map[[sha256.Size]byte]iup.Ihandle
+	copied  string
+	offered string
 }
 
 type scancode struct {
@@ -156,7 +161,14 @@ func openRDP(n *store.Node) {
 		return
 	}
 
-	if !keepassReady(n) {
+	hops, err := jumpHops(n)
+	if err != nil {
+		iup.MessageError(iup.GetHandle("dlg"), err.Error())
+
+		return
+	}
+
+	if !keepassReady(append(hops, n)...) {
 		return
 	}
 
@@ -172,6 +184,16 @@ func openRDP(n *store.Node) {
 
 	t := &rdpTab{session: &session{title: n.Name, view: canvas}, canvas: canvas, cancel: cancel, message: "Connecting to " + address + "..."}
 	t.close = t.stop
+	t.actions = []action{{"Send Ctrl+Alt+Del", func() {
+		t.input(func(c *rdp.Client) {
+			c.KeyScancode(0x1D, true, false)
+			c.KeyScancode(0x38, true, false)
+			c.KeyScancode(0x53, true, true)
+			c.KeyScancode(0x53, false, true)
+			c.KeyScancode(0x38, false, false)
+			c.KeyScancode(0x1D, false, false)
+		})
+	}}}
 
 	canvas.SetCallback("ACTION", iup.ActionFunc(t.draw))
 	canvas.SetCallback("MOTION_CB", iup.MotionFunc(func(_ iup.Ihandle, x, y int, _ string) int {
@@ -229,15 +251,24 @@ func openRDP(n *store.Node) {
 
 		return iup.DEFAULT
 	}))
+	canvas.SetCallback("GETFOCUS_CB", iup.GetFocusFunc(func(iup.Ihandle) int {
+		t.offer()
+
+		return iup.DEFAULT
+	}))
 	canvas.SetCallback("DESTROY_CB", iup.DestroyFunc(func(iup.Ihandle) int {
 		iup.Destroy(resize)
+
+		for _, image := range t.cursors {
+			iup.Destroy(image)
+		}
 
 		return iup.DEFAULT
 	}))
 
 	addSession(t.session)
 
-	go t.run(ctx, n, filepath.Join(iup.GetGlobal("CONFIGDIR"), appName, "rdp_hosts.json"), address, domain, userName)
+	go t.run(ctx, n, hops, filepath.Join(iup.GetGlobal("CONFIGDIR"), appName, "rdp_hosts.json"), address, domain, userName)
 }
 
 func (t *rdpTab) wanted() (int, int) {
@@ -264,27 +295,45 @@ func (t *rdpTab) say(text string) {
 	onMain(func() { iup.Update(t.canvas) })
 }
 
-func (t *rdpTab) run(ctx context.Context, n *store.Node, known, address, domain, userName string) {
-	password, err := rdpPassword(n, userName+"@"+address)
-	if err != nil {
-		if errors.Is(err, context.Canceled) {
-			t.say("Canceled.")
-		} else {
-			t.say(err.Error())
-		}
-
-		return
-	}
-
+func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, known, address, domain, userName string) {
 	size := askMain(func() [2]int {
 		w, h := t.wanted()
 
 		return [2]int{w, h}
 	})
 
-	c := rdp.NewClient(address, domain, userName, password, rdp.WithDesktopSize(uint16(size[0]), uint16(size[1])),
-		rdp.WithServerCertCheck(func(fingerprint string) error { return trustHost(known, address, fingerprint) }))
+	options := []rdp.Option{
+		rdp.WithDesktopSize(uint16(size[0]), uint16(size[1])),
+		rdp.WithServerCertCheck(func(fingerprint string) error { return trustHost(known, address, fingerprint) }),
+		rdp.WithPasswordPrompt(func() (string, error) { return rdpPassword(n, userName+"@"+address) }),
+	}
+
+	if len(hops) > 0 {
+		clients, err := dialHops(ctx, hops, func(text string) { t.say(strings.TrimSpace(text)) })
+		if err != nil {
+			t.say(err.Error())
+
+			return
+		}
+
+		defer closeClients(clients)
+
+		options = append(options, rdp.WithDialer(clients[len(clients)-1].Dial))
+		t.say("Connecting to " + address + " through " + hops[len(hops)-1].Name + "...")
+	}
+
+	c := rdp.NewClient(address, domain, userName, "", options...)
 	c.OnBitmap = func(rects []bitmap.Rect) { t.paint(c, rects) }
+	c.OnPointer = t.pointer
+	c.OnClipboard = func(text string) {
+		onMain(func() {
+			t.copied = text
+
+			clipboard := iup.Clipboard()
+			clipboard.SetAttribute("TEXT", text)
+			iup.Destroy(clipboard)
+		})
+	}
 
 	if err := c.Connect(); err != nil {
 		t.say(err.Error())
@@ -425,6 +474,56 @@ func (t *rdpTab) draw(ih iup.Ihandle) int {
 	ih.SetAttribute("DRAWIMAGESRCRECT", nil)
 
 	return iup.DEFAULT
+}
+
+func (t *rdpTab) pointer(p *rdp.Pointer) {
+	if p.Hidden || p.Default || p.Width <= 0 || p.Height <= 0 || len(p.RGBA) != p.Width*p.Height*4 {
+		name := "ARROW"
+		if p.Hidden {
+			name = "NONE"
+		}
+
+		onMain(func() { t.canvas.SetAttribute("CURSOR", name) })
+
+		return
+	}
+
+	pixels := bytes.Clone(p.RGBA)
+	key := sha256.Sum256(fmt.Appendf(pixels, "%d %d %d %d", p.Width, p.Height, p.HotX, p.HotY))
+	width, height, hotX, hotY := p.Width, p.Height, p.HotX, p.HotY
+
+	onMain(func() {
+		shape, ok := t.cursors[key]
+		if !ok {
+			shape = iup.ImageRGBA(width, height, pixels)
+			shape.SetAttribute("HOTSPOT", fmt.Sprintf("%d:%d", hotX, hotY))
+
+			if t.cursors == nil {
+				t.cursors = map[[sha256.Size]byte]iup.Ihandle{}
+			}
+
+			t.cursors[key] = shape
+		}
+
+		iup.SetAttributeHandle(t.canvas, "CURSOR", shape)
+	})
+}
+
+func (t *rdpTab) offer() {
+	clipboard := iup.Clipboard()
+	text := iup.GetAttribute(clipboard, "TEXT")
+	iup.Destroy(clipboard)
+
+	if text == "" || text == t.offered || text == t.copied {
+		return
+	}
+
+	t.offered = text
+	t.input(func(c *rdp.Client) {
+		if c.ClipboardReady() {
+			c.SetClipboard(text)
+		}
+	})
 }
 
 func (t *rdpTab) stop() {

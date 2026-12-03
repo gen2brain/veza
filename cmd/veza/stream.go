@@ -114,13 +114,13 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 	}))
 
 	if options.breaks {
-		t.signal = func() {
+		t.actions = []action{{"Send break", func() {
 			t.send(func(s stream) {
 				if line, ok := s.(interface{ Break() error }); ok {
 					line.Break()
 				}
 			})
-		}
+		}}}
 	}
 
 	addSession(t.session)

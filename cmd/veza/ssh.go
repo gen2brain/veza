@@ -182,28 +182,9 @@ func openSSH(n *store.Node) {
 	}
 
 	openStream(n.Name, options, func(ctx context.Context, t *streamTab) (stream, error) {
-		var clients []*sshconn.Client
-
-		for _, hop := range hops {
-			settings, target := sshTarget(hop)
-			t.print(fmt.Sprintf("Connecting to %s, port %d...\r\n", target, settings.Port))
-
-			var via *sshconn.Client
-			if len(clients) > 0 {
-				via = clients[len(clients)-1]
-			}
-
-			cfg := sshConfig(hop, via)
-			cfg.Banner = func(text string) { t.print(crlf(text)) }
-
-			client, err := sshconn.Dial(ctx, cfg)
-			if err != nil {
-				closeClients(clients)
-
-				return nil, err
-			}
-
-			clients = append(clients, client)
+		clients, err := dialHops(ctx, hops, t.print)
+		if err != nil {
+			return nil, err
 		}
 
 		size := askMain(func() [2]int {
@@ -231,6 +212,34 @@ func openSSH(n *store.Node) {
 
 		return &sshStream{Shell: shell, clients: clients, forwards: startForwards(ctx, t, last, append(append([]store.Forward{}, n.Forwards...), resolveSSH(n).forwards...)), stop: stop}, nil
 	})
+}
+
+func dialHops(ctx context.Context, hops []*store.Node, say func(string)) ([]*sshconn.Client, error) {
+	var clients []*sshconn.Client
+
+	for _, hop := range hops {
+		settings, target := sshTarget(hop)
+		say(fmt.Sprintf("Connecting to %s, port %d...\r\n", target, settings.Port))
+
+		var via *sshconn.Client
+		if len(clients) > 0 {
+			via = clients[len(clients)-1]
+		}
+
+		cfg := sshConfig(hop, via)
+		cfg.Banner = func(text string) { say(crlf(text)) }
+
+		client, err := sshconn.Dial(ctx, cfg)
+		if err != nil {
+			closeClients(clients)
+
+			return nil, err
+		}
+
+		clients = append(clients, client)
+	}
+
+	return clients, nil
 }
 
 type answer struct {
