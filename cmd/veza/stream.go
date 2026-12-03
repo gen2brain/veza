@@ -11,6 +11,7 @@ import (
 
 	"github.com/gen2brain/iup-go/iup"
 
+	"github.com/gen2brain/veza/internal/sshconn"
 	"github.com/gen2brain/veza/internal/termlog"
 )
 
@@ -53,7 +54,8 @@ const (
 )
 
 func openStream(title string, options streamOptions, start func(ctx context.Context, t *streamTab) (stream, error)) {
-	term := iup.Terminal().SetAttributes("EXPAND=YES, SCROLLBACKLINES=10000")
+	term := iup.Terminal().SetAttributes("EXPAND=YES")
+	styleTerminal(term)
 
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -167,7 +169,7 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 
 		var timer <-chan time.Time
 
-		if options.reconnect && dropped {
+		if options.reconnect && (dropped || sshconn.Unreachable(err)) {
 			t.print(fmt.Sprintf("\033[2mReconnecting in %d seconds, press Enter to do it now.\033[0m\r\n", int(delay.Seconds())))
 			timer = time.After(delay)
 			delay = min(2*delay, retryLimit)

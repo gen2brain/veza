@@ -16,10 +16,7 @@ import (
 	"github.com/gen2brain/veza/internal/termlog"
 )
 
-const (
-	termName  = "xterm-256color"
-	keepalive = 30 * time.Second
-)
+const termName = "xterm-256color"
 
 var defaultKeys = []string{"id_ed25519", "id_ecdsa", "id_rsa"}
 
@@ -171,11 +168,11 @@ func openSSH(n *store.Node) {
 		return
 	}
 
-	settings := n.Resolve()
-	options := streamOptions{reconnect: settings.Reconnect == store.On}
+	resolved := n.Resolve()
+	options := streamOptions{reconnect: resolved.Reconnect == store.On}
 
-	if settings.Log == store.On {
-		options.logFile = filepath.Join(iup.GetGlobal("DATADIR"), appName, "logs", termlog.Name(n.Name, time.Now().Format("20060102-150405")))
+	if resolved.Log == store.On {
+		options.logFile = filepath.Join(logDir(), termlog.Name(n.Name, time.Now().Format("20060102-150405")))
 	}
 
 	openStream(n.Name, options, func(ctx context.Context, t *streamTab) (stream, error) {
@@ -220,8 +217,10 @@ func openSSH(n *store.Node) {
 
 		alive, stop := context.WithCancel(ctx)
 
-		for _, c := range clients {
-			go c.Keepalive(alive, keepalive)
+		if settings.Keepalive > 0 {
+			for _, c := range clients {
+				go c.Keepalive(alive, time.Duration(settings.Keepalive)*time.Second)
+			}
 		}
 
 		return &sshStream{Shell: shell, clients: clients, forwards: startForwards(ctx, t, last, n.Forwards), stop: stop}, nil

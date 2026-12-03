@@ -1,0 +1,60 @@
+package prefs
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestLoadSave(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sub", "preferences.json")
+
+	p, err := Load(path)
+	if err != nil || p != Default() {
+		t.Fatalf("missing file: %+v, %v", p, err)
+	}
+
+	p.Appearance = "dark"
+	p.StartShell = false
+	p.Font = "Hack"
+	p.FontSize = 14
+	p.Keepalive = 0
+	p.LogDir = "/var/log/veza"
+
+	if err := p.Save(path); err != nil {
+		t.Fatal(err)
+	}
+
+	again, err := Load(path)
+	if err != nil || again != p {
+		t.Errorf("after saving: %+v, %v", again, err)
+	}
+
+	left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "*"))
+	if len(left) != 1 {
+		t.Errorf("files left: %v", left)
+	}
+
+	os.WriteFile(path, []byte(`{"appearance": "pink", "cursor": "dot", "font_size": 500, "scrollback": -1, "keepalive": 99999, "start_shell": false}`), 0o600)
+
+	fixed, err := Load(path)
+	want := Default()
+	want.StartShell = false
+
+	if err != nil || fixed != want {
+		t.Errorf("out of range values: %+v, %v", fixed, err)
+	}
+
+	os.WriteFile(path, []byte(`{"font_size": 13}`), 0o600)
+
+	partial, _ := Load(path)
+	if partial.FontSize != 13 || !partial.StartShell || partial.Scrollback != 10000 {
+		t.Errorf("a partial file loses the defaults: %+v", partial)
+	}
+
+	os.WriteFile(path, []byte(`{`), 0o600)
+
+	if broken, err := Load(path); err == nil || broken != Default() {
+		t.Errorf("broken file: %+v, %v", broken, err)
+	}
+}

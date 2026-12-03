@@ -1,0 +1,247 @@
+package main
+
+import (
+	"fmt"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/gen2brain/iup-go/iup"
+
+	"github.com/gen2brain/veza/internal/prefs"
+)
+
+var (
+	settings     prefs.Prefs
+	settingsPage int
+)
+
+type page struct {
+	name    string
+	summary string
+	body    iup.Ihandle
+}
+
+func settingsPath() string {
+	return filepath.Join(iup.GetGlobal("CONFIGDIR"), appName, "preferences.json")
+}
+
+func logDir() string {
+	if settings.LogDir != "" {
+		return settings.LogDir
+	}
+
+	return filepath.Join(iup.GetGlobal("DATADIR"), appName, "logs")
+}
+
+func styleTerminal(term iup.Ihandle) {
+	family := settings.Font
+	if family == "" {
+		family = "Monospace"
+	}
+
+	term.SetAttribute("FONT", fmt.Sprintf("%s, %d", family, settings.FontSize))
+	if term.GetInt("SCROLLBACKLINES") != settings.Scrollback {
+		term.SetAttribute("SCROLLBACKLINES", settings.Scrollback)
+	}
+
+	term.SetAttribute("CURSORSTYLE", strings.ToUpper(settings.Cursor))
+	term.SetAttribute("CURSORBLINK", yesNo(settings.CursorBlink))
+	term.SetAttribute("AUTOCOPY", yesNo(settings.CopyOnSelect))
+}
+
+func yesNo(on bool) string {
+	if on {
+		return "YES"
+	}
+
+	return "NO"
+}
+
+func toggle(on bool) iup.Ihandle {
+	t := iup.Toggle("")
+	if on {
+		t.SetAttribute("VALUE", "ON")
+	}
+
+	return t
+}
+
+func isOn(t iup.Ihandle) bool { return iup.GetAttribute(t, "VALUE") == "ON" }
+
+func dropdown(values []string, current string) iup.Ihandle {
+	list := iup.List().SetAttributes("DROPDOWN=YES, VISIBLEITEMS=6")
+	list.SetAttribute("VALUE", 1)
+
+	for i, v := range values {
+		iup.SetAttributeId(list, "", i+1, strings.ToUpper(v[:1])+v[1:])
+
+		if v == current {
+			list.SetAttribute("VALUE", i+1)
+		}
+	}
+
+	return list
+}
+
+func picked(list iup.Ihandle, values []string) string {
+	if v := list.GetInt("VALUE"); v >= 1 && v <= len(values) {
+		return values[v-1]
+	}
+
+	return values[0]
+}
+
+func number(value, low, high int) iup.Ihandle {
+	return iup.Text().SetAttributes("SPIN=YES, VISIBLECOLUMNS=6").
+		SetAttribute("SPINMIN", low).SetAttribute("SPINMAX", high).SetAttribute("SPINVALUE", value)
+}
+
+var frameLabels []iup.Ihandle
+
+func frame(title string, pairs ...any) iup.Ihandle {
+	cells := make([]iup.Ihandle, 0, len(pairs))
+
+	for i := 0; i+1 < len(pairs); i += 2 {
+		label := iup.Label(pairs[i].(string)).SetAttributes("ALIGNMENT=ALEFT:ACENTER")
+		frameLabels = append(frameLabels, label)
+		cells = append(cells, label, pairs[i+1].(iup.Ihandle))
+	}
+
+	grid := iup.GridBox(cells...).SetAttributes(
+		"ORIENTATION=HORIZONTAL, NUMDIV=2, GAPLIN=6, GAPCOL=10, ALIGNMENTLIN=ACENTER, SIZECOL=1, SIZELIN=-1")
+
+	return iup.Frame(iup.Hbox(grid, iup.Fill()).SetAttributes("NMARGIN=10x8")).SetAttribute("TITLE", title)
+}
+
+func settingsBody(pages []page) iup.Ihandle {
+	sidebar := iup.List().SetAttributes("SPACING=4, VISIBLECOLUMNS=10, EXPAND=VERTICAL").
+		SetAttribute("VISIBLELINES", len(pages))
+	title := iup.Label("").SetAttributes("FONTSTYLE=Bold, FONTSIZE=16, EXPAND=HORIZONTAL")
+	summary := iup.Label("").SetAttributes(`FGCOLOR="128 128 128", EXPAND=HORIZONTAL`)
+
+	bodies := make([]iup.Ihandle, len(pages))
+	for i, p := range pages {
+		iup.SetAttributeId(sidebar, "", i+1, p.name)
+		bodies[i] = p.body
+	}
+
+	stack := iup.Zbox(bodies...).SetAttributes("ALIGNMENT=NW, EXPAND=YES")
+
+	show := func(i int) {
+		settingsPage = i
+		stack.SetAttribute("VALUEPOS", i)
+		title.SetAttribute("TITLE", pages[i].name)
+		summary.SetAttribute("TITLE", pages[i].summary)
+	}
+
+	sidebar.SetCallback("ACTION", iup.ListActionFunc(func(_ iup.Ihandle, _ string, item, state int) int {
+		if state == 1 {
+			show(item - 1)
+		}
+
+		return iup.DEFAULT
+	}))
+
+	if settingsPage >= len(pages) {
+		settingsPage = 0
+	}
+
+	sidebar.SetAttribute("VALUE", settingsPage+1)
+	show(settingsPage)
+
+	content := iup.Vbox(title, summary, stack).SetAttributes("GAP=8, NMARGIN=12x0, EXPAND=YES")
+
+	return iup.Hbox(sidebar, iup.Label("").SetAttribute("SEPARATOR", "VERTICAL"), content).SetAttributes("GAP=8")
+}
+
+func showSettings() {
+	frameLabels = nil
+
+	appearance := dropdown(prefs.Appearances, settings.Appearance)
+	startShell := toggle(settings.StartShell)
+	confirmClose := toggle(settings.ConfirmClose)
+
+	font := iup.Text().SetAttributes("VISIBLECOLUMNS=16").SetAttribute("VALUE", settings.Font).SetAttribute("CUEBANNER", "Monospace")
+	fontSize := number(settings.FontSize, 5, 72)
+	scrollback := number(settings.Scrollback, 0, 1000000)
+	cursor := dropdown(prefs.Cursors, settings.Cursor)
+	blink := toggle(settings.CursorBlink)
+	autocopy := toggle(settings.CopyOnSelect)
+
+	keepalive := number(settings.Keepalive, 0, 3600)
+	logs := iup.Text().SetAttributes("VISIBLECOLUMNS=28").SetAttribute("VALUE", settings.LogDir).
+		SetAttribute("CUEBANNER", filepath.Join(iup.GetGlobal("DATADIR"), appName, "logs"))
+
+	pages := []page{
+		{"General", "How the application starts and looks.", iup.Vbox(
+			frame("Window", "Appearance", appearance, "Local shell at start", startShell, "Ask before closing sessions", confirmClose),
+		).SetAttributes("GAP=10")},
+		{"Terminal", "Font, history and cursor of every terminal.", iup.Vbox(
+			frame("Text", "Font", font, "Size", fontSize, "History lines", scrollback),
+			frame("Cursor", "Shape", cursor, "Blink", blink),
+			frame("Selection", "Copy when selecting", autocopy),
+		).SetAttributes("GAP=10")},
+		{"SSH", "Defaults for SSH sessions.", iup.Vbox(
+			frame("Connection", "Keepalive seconds", keepalive),
+			frame("Session logs", "Folder", logs),
+		).SetAttributes("GAP=10")},
+	}
+
+	save := iup.Button("Save").SetAttributes("PADDING=14x4")
+	cancel := iup.Button("Cancel").SetAttributes("PADDING=14x4")
+
+	normalizer := iup.Normalizer(frameLabels...).SetAttribute("NORMALIZE", "HORIZONTAL")
+
+	dlg := iup.Dialog(iup.Vbox(
+		normalizer,
+		settingsBody(pages),
+		iup.Hbox(iup.Fill(), cancel, save).SetAttributes("GAP=8"),
+	).SetAttributes("NMARGIN=10x10, GAP=10"))
+	dlg.SetAttributes("TITLE=Preferences, MINBOX=NO, MAXBOX=NO, SHRINK=YES")
+	iup.SetAttributeHandle(dlg, "PARENTDIALOG", iup.GetHandle("dlg"))
+	iup.SetAttributeHandle(dlg, "DEFAULTESC", cancel)
+
+	saved := false
+
+	cancel.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int { return iup.CLOSE }))
+	save.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int {
+		next := settings
+		next.Appearance = picked(appearance, prefs.Appearances)
+		next.StartShell = isOn(startShell)
+		next.ConfirmClose = isOn(confirmClose)
+		next.Font = strings.TrimSpace(iup.GetAttribute(font, "VALUE"))
+		next.FontSize, _ = strconv.Atoi(iup.GetAttribute(fontSize, "VALUE"))
+		next.Scrollback, _ = strconv.Atoi(iup.GetAttribute(scrollback, "VALUE"))
+		next.Cursor = picked(cursor, prefs.Cursors)
+		next.CursorBlink = isOn(blink)
+		next.CopyOnSelect = isOn(autocopy)
+		next.Keepalive, _ = strconv.Atoi(iup.GetAttribute(keepalive, "VALUE"))
+		next.LogDir = strings.TrimSpace(iup.GetAttribute(logs, "VALUE"))
+		next.Normalize()
+
+		settings = next
+		saved = true
+
+		return iup.CLOSE
+	}))
+
+	iup.Popup(dlg, iup.CENTERPARENT, iup.CENTERPARENT)
+	iup.Destroy(dlg)
+
+	if !saved {
+		return
+	}
+
+	if err := settings.Save(settingsPath()); err != nil {
+		iup.MessageError(iup.GetHandle("dlg"), "The preferences were not saved: "+err.Error())
+	}
+
+	iup.SetGlobal("APPEARANCE", strings.ToUpper(settings.Appearance))
+
+	for _, s := range sessions {
+		if iup.GetClassName(s.view) == "terminal" {
+			styleTerminal(s.view)
+		}
+	}
+}

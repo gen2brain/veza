@@ -44,6 +44,20 @@ type Config struct {
 	Legacy bool
 }
 
+// UnreachableError is returned when the server could not be reached at all.
+type UnreachableError struct{ Err error }
+
+func (e *UnreachableError) Error() string { return e.Err.Error() }
+
+func (e *UnreachableError) Unwrap() error { return e.Err }
+
+// Unreachable reports if err says the server could not be reached, as opposed to refusing the login.
+func Unreachable(err error) bool {
+	var e *UnreachableError
+
+	return errors.As(err, &e)
+}
+
 // Client is an open connection.
 type Client struct {
 	*ssh.Client
@@ -141,7 +155,11 @@ func Dial(ctx context.Context, cfg *Config) (*Client, error) {
 	}
 
 	if err != nil {
-		return nil, err
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+
+		return nil, &UnreachableError{err}
 	}
 
 	client := &Client{}

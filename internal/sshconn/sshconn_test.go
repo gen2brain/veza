@@ -479,9 +479,21 @@ func TestWrongPassword(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	if c, err := Dial(ctx, cfg); err == nil {
+	c, err := Dial(ctx, cfg)
+	if err == nil {
 		c.Close()
 		t.Fatal("connected with a wrong password")
+	}
+
+	if Unreachable(err) {
+		t.Error("a refused login counts as unreachable")
+	}
+
+	gone := *cfg
+	gone.Port = 1
+
+	if _, err := Dial(ctx, &gone); !Unreachable(err) {
+		t.Errorf("a closed port: %v", err)
 	}
 
 	if tries != passwordTries {

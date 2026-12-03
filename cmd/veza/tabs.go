@@ -38,7 +38,9 @@ func connect(n *store.Node) {
 }
 
 func openShell(title, command string) {
-	term := iup.Terminal().SetAttributes("EXPAND=YES, SCROLLBACKLINES=10000")
+	term := iup.Terminal().SetAttributes("EXPAND=YES")
+	styleTerminal(term)
+
 	if iup.GetAttribute(term, "AVAILABLE") != "YES" {
 		iup.Destroy(term)
 		iup.MessageError(iup.GetHandle("dlg"), "This system cannot run a local shell.")

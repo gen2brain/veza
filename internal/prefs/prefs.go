@@ -1,0 +1,147 @@
+// Package prefs keeps the preferences of the application.
+package prefs
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// Appearances the application can take.
+var Appearances = []string{"system", "light", "dark"}
+
+// Cursors a terminal can show.
+var Cursors = []string{"block", "bar", "underline"}
+
+// Prefs are the preferences.
+type Prefs struct {
+	// Appearance is system, light or dark.
+	Appearance string `json:"appearance"`
+	// StartShell opens a local shell tab when the application starts.
+	StartShell bool `json:"start_shell"`
+	// ConfirmClose asks before closing the window while sessions are open.
+	ConfirmClose bool `json:"confirm_close"`
+
+	// Font is the terminal font family; empty takes the monospaced font of the system.
+	Font string `json:"font"`
+	// FontSize is the terminal font size in points.
+	FontSize int `json:"font_size"`
+	// Scrollback is the number of history lines of a terminal.
+	Scrollback int `json:"scrollback"`
+	// Cursor is block, bar or underline.
+	Cursor string `json:"cursor"`
+	// CursorBlink makes the terminal cursor blink.
+	CursorBlink bool `json:"cursor_blink"`
+	// CopyOnSelect copies selected terminal text to the clipboard.
+	CopyOnSelect bool `json:"copy_on_select"`
+
+	// Keepalive is the number of seconds between SSH keepalive requests; 0 sends none.
+	Keepalive int `json:"keepalive"`
+	// LogDir is where session logs are written; empty takes the data directory of the application.
+	LogDir string `json:"log_dir"`
+}
+
+// Default returns the preferences of a new installation.
+func Default() Prefs {
+	return Prefs{
+		Appearance:   "system",
+		StartShell:   true,
+		ConfirmClose: true,
+		FontSize:     11,
+		Scrollback:   10000,
+		Cursor:       "block",
+		Keepalive:    30,
+	}
+}
+
+func member(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+
+	return false
+}
+
+// Normalize replaces values that are out of range with the defaults.
+func (p *Prefs) Normalize() {
+	d := Default()
+
+	if !member(Appearances, p.Appearance) {
+		p.Appearance = d.Appearance
+	}
+
+	if !member(Cursors, p.Cursor) {
+		p.Cursor = d.Cursor
+	}
+
+	if p.FontSize < 5 || p.FontSize > 72 {
+		p.FontSize = d.FontSize
+	}
+
+	if p.Scrollback < 0 || p.Scrollback > 1000000 {
+		p.Scrollback = d.Scrollback
+	}
+
+	if p.Keepalive < 0 || p.Keepalive > 3600 {
+		p.Keepalive = d.Keepalive
+	}
+}
+
+// Load reads the preferences from path; a missing file gives the defaults.
+func Load(path string) (Prefs, error) {
+	p := Default()
+
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return p, nil
+	}
+
+	if err != nil {
+		return p, err
+	}
+
+	if err := json.Unmarshal(data, &p); err != nil {
+		return Default(), fmt.Errorf("prefs: %s: %w", path, err)
+	}
+
+	p.Normalize()
+
+	return p, nil
+}
+
+// Save writes the preferences to path.
+func (p Prefs) Save(path string) error {
+	p.Normalize()
+
+	data, err := json.MarshalIndent(p, "", "\t")
+	if err != nil {
+		return err
+	}
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+
+	defer os.Remove(tmp.Name())
+
+	if _, err := tmp.Write(append(data, '\n')); err != nil {
+		tmp.Close()
+
+		return err
+	}
+
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+
+	return os.Rename(tmp.Name(), path)
+}

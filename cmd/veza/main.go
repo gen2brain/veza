@@ -2,11 +2,14 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"log"
 	"path/filepath"
+	"strings"
 
 	"github.com/gen2brain/iup-go/iup"
 
+	"github.com/gen2brain/veza/internal/prefs"
 	"github.com/gen2brain/veza/internal/store"
 )
 
@@ -49,18 +52,36 @@ func main() {
 		log.Fatal(err)
 	}
 
+	settings, err = prefs.Load(settingsPath())
+	if err != nil {
+		log.Print(err)
+	}
+
+	iup.SetGlobal("APPEARANCE", strings.ToUpper(settings.Appearance))
+
 	dlg := mainDialog()
 	initMainLoop(dlg)
 	dlg.SetCallback("CLOSE_CB", iup.CloseFunc(func(iup.Ihandle) int {
+		if settings.ConfirmClose && len(sessions) > 1 &&
+			iup.Alarm(appName, fmt.Sprintf("Close %d open sessions?", len(sessions)), "Close", "Cancel", "") != 1 {
+			return iup.IGNORE
+		}
+
 		closeSessions()
 
 		return iup.CLOSE
 	}))
 
-	openShell("Shell", "")
+	if settings.StartShell || len(start) == 0 {
+		openShell("Shell", "")
+	}
 
 	iup.Show(dlg)
 	fillTree()
+
+	if len(sessions) > 0 {
+		iup.SetFocus(sessions[len(sessions)-1].view)
+	}
 
 	for _, name := range start {
 		if n := lookup(name); n != nil {

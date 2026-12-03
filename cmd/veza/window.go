@@ -38,7 +38,10 @@ func mainDialog() iup.Ihandle {
 		iup.Label("").SetAttribute("SEPARATOR", "VERTICAL"),
 		button("Connect", func() { connect(selectedNode()) }),
 		button("Local shell", func() { openShell("Shell", "") }),
+		iup.Label("").SetAttribute("SEPARATOR", "VERTICAL"),
+		quickConnect(),
 		iup.Fill(),
+		button("Preferences", showSettings),
 	).SetAttributes("NMARGIN=8x6, NGAP=6, ALIGNMENT=ACENTER")
 
 	panes := iup.Split(tree, tabs).SetAttributes("ORIENTATION=VERTICAL, VALUE=220, MINMAX=100:500").SetHandle("split")
@@ -81,4 +84,28 @@ func updateStatus() {
 	}
 
 	iup.GetHandle("status").SetAttribute("TITLE", text)
+}
+
+func quickConnect() iup.Ihandle {
+	text := iup.Text().SetAttributes("VISIBLECOLUMNS=18").SetAttribute("CUEBANNER", "user@host:port")
+	text.SetAttribute("TIP", "Quick connect over SSH: type user@host or user@host:port and press Enter")
+	text.SetCallback("K_ANY", iup.KAnyFunc(func(_ iup.Ihandle, key int) int {
+		if key != iup.K_CR {
+			return iup.CONTINUE
+		}
+
+		n, err := quickNode(iup.GetAttribute(text, "VALUE"))
+		if err != nil {
+			iup.GetHandle("status").SetAttribute("TITLE", err.Error())
+
+			return iup.IGNORE
+		}
+
+		text.SetAttribute("VALUE", "")
+		connect(n)
+
+		return iup.IGNORE
+	}))
+
+	return text
 }
