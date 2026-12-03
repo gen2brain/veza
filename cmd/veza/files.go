@@ -77,6 +77,11 @@ func showFiles(title string, client *sshconn.Client) {
 	)
 
 	say := func(text string) { status.SetAttribute("TITLE", text) }
+	announce := func(text string) {
+		if settings.Notify && focused == 0 {
+			notify(title, text, nil, nil)
+		}
+	}
 
 	var open func(target string)
 
@@ -140,12 +145,14 @@ func showFiles(title string, client *sshconn.Client) {
 
 				if err != nil {
 					say(what + " failed: " + err.Error())
+					announce(what + " failed: " + err.Error())
 
 					return
 				}
 
 				open(dir)
 				say(what + " finished")
+				announce(what + " finished")
 			})
 		}()
 	}
@@ -321,11 +328,17 @@ func showFiles(title string, client *sshconn.Client) {
 	}))
 
 	open(dir)
+	trackFocus(dlg)
 	iup.ShowXY(dlg, iup.CENTERPARENT, iup.CENTERPARENT)
 }
 
 func closeFiles(files *sftp.Client, dlg iup.Ihandle) {
 	iup.Hide(dlg)
+
+	if focused == dlg {
+		focused = 0
+	}
+
 	files.Close()
 	onMain(func() { iup.Destroy(dlg) })
 }

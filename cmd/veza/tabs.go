@@ -31,6 +31,11 @@ type session struct {
 	play    func(name string)
 	act     func(i int)
 
+	alerts       bool
+	alertOutput  atomic.Bool
+	alertSilence atomic.Bool
+	alerted      atomic.Bool
+
 	onConnect string
 	macros    []store.Macro
 	lookup    subst.Lookup
@@ -391,6 +396,10 @@ func sessionEntries(s *session) []iup.Ihandle {
 
 	if iup.GetClassName(s.view) == "terminal" {
 		entries = append(entries, item("Find...", func() { showFind(s.view) }))
+	}
+
+	if s.alerts {
+		entries = append(entries, alertEntries(s))
 	}
 
 	if names := scripts(); s.play != nil && len(names) > 0 {

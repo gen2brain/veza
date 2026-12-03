@@ -171,6 +171,8 @@ func showSettings() {
 	confirmClose := toggle(settings.ConfirmClose)
 	trayIcon := toggle(settings.Tray)
 	closeToTray := toggle(settings.CloseToTray)
+	notifySessions := toggle(settings.Notify)
+	notifySessions.SetAttribute("TIP", "A lost or ended connection, a finished transfer and the per-tab alerts are announced when the tab or the window is not in view")
 
 	font := iup.Text().SetAttributes("VISIBLECOLUMNS=16").SetAttribute("VALUE", settings.Font).SetAttribute("CUEBANNER", "Monospace")
 	fontSize := number(settings.FontSize, 5, 72)
@@ -269,7 +271,7 @@ func showSettings() {
 	pages := []page{
 		{"General", "How the application starts and looks.", iup.Vbox(
 			frame("Window", "Appearance", appearance, "Local shell at start", startShell, "Ask before closing sessions", confirmClose),
-			frame("Notification area", "Show an icon", trayIcon, "Keep running when the window is closed", closeToTray),
+			frame("Notification area", "Show an icon", trayIcon, "Keep running when the window is closed", closeToTray, "Desktop notifications", notifySessions),
 		).SetAttributes("GAP=10")},
 		{"Terminal", "Font, history and cursor of every terminal.", iup.Vbox(
 			frame("Text", "Font", font, "Size", fontSize, "Colors", colors),
@@ -326,6 +328,7 @@ func showSettings() {
 		next.ConfirmClose = isOn(confirmClose)
 		next.Tray = isOn(trayIcon)
 		next.CloseToTray = isOn(closeToTray)
+		next.Notify = isOn(notifySessions)
 		next.Font = strings.TrimSpace(iup.GetAttribute(font, "VALUE"))
 		next.FontSize, _ = strconv.Atoi(iup.GetAttribute(fontSize, "VALUE"))
 		next.Scrollback, _ = strconv.Atoi(iup.GetAttribute(scrollback, "VALUE"))

@@ -100,6 +100,7 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 	t.ready = make(chan error, 1)
 	t.play = func(name string) { go t.runScript(t.ctx, name) }
 	t.act = t.runAction
+	t.alerts = !options.background
 
 	if options.tap != nil {
 		t.taps = []*script.Tap{options.tap}
@@ -228,6 +229,7 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 	}
 
 	delay := retryFirst
+	lost := false
 
 	for {
 		began := time.Now()
@@ -248,6 +250,10 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 			t.signal(err)
 			t.print("\r\n\033[31m" + err.Error() + "\033[0m\r\n")
 		} else {
+			if lost {
+				t.tell("Connected again", nil, nil)
+			}
+
 			t.serve(ctx, s, options.rules, options.fill)
 
 			if ctx.Err() != nil {
@@ -262,10 +268,18 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 
 			s.Close()
 
+			lost = dropped
+
 			if dropped {
 				t.print("\r\n\033[33mThe connection was lost.\033[0m\r\n")
+				t.tell("The connection was lost", []string{"Connect again"}, func(action int) {
+					if action == 1 {
+						t.again()
+					}
+				})
 			} else {
 				t.print("\r\n\033[33mThe session has ended.\033[0m\r\n")
+				t.tell("The session has ended", nil, nil)
 			}
 		}
 
@@ -373,6 +387,8 @@ func (t *streamTab) serve(ctx context.Context, s stream, rules []expect.Rule, fi
 
 	done := make(chan struct{})
 
+	var heard atomic.Int64
+
 	go func() {
 		defer close(done)
 
@@ -383,6 +399,11 @@ func (t *streamTab) serve(ctx context.Context, s stream, rules []expect.Rule, fi
 			if n > 0 {
 				t.output(buf[:n])
 				t.feedTaps(buf[:n])
+				heard.Store(time.Now().Unix())
+
+				if t.alertOutput.Load() && !t.alerted.Swap(true) {
+					t.tell("New output", nil, nil)
+				}
 
 				guard.Lock()
 				sends := matcher.Feed(buf[:n])
@@ -420,6 +441,10 @@ func (t *streamTab) serve(ctx context.Context, s stream, rules []expect.Rule, fi
 		case f := <-t.input:
 			f(s)
 		case <-tick.C:
+			if last := heard.Load(); t.alertSilence.Load() && last > 0 && time.Now().Unix()-last >= silence && heard.CompareAndSwap(last, 0) {
+				t.tell(fmt.Sprintf("No output for %d seconds", silence), nil, nil)
+			}
+
 			guard.Lock()
 			waiting := matcher.Waiting()
 			expired := matcher.Expired()

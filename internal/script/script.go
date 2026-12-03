@@ -197,9 +197,10 @@ type Host struct {
 	Open func(ctx context.Context, path string, background bool) (*Session, error)
 	// Save stores text under a file name and returns the full path.
 	Save func(name, text string) (string, error)
-	// Log shows a line to the user; Notify shows a message that asks for attention.
-	Log    func(text string)
-	Notify func(text string)
+	// Log shows a line to the user.
+	Log func(text string)
+	// Notify shows a desktop notification and returns the position of the chosen action, from 1, or 0.
+	Notify func(ctx context.Context, title, body string, actions []string) int
 	// Unsafe also gives the script the io and os libraries.
 	Unsafe bool
 }
@@ -489,7 +490,31 @@ func setup(ctx context.Context, h Host, e *Engine) *lua.LState {
 
 	veza := L.NewTable()
 	veza.RawSetString("log", L.NewFunction(say(log)))
-	veza.RawSetString("notify", L.NewFunction(say(h.Notify)))
+	veza.RawSetString("notify", L.NewFunction(func(L *lua.LState) int {
+		if h.Notify == nil {
+			return 0
+		}
+
+		options, ok := L.Get(1).(*lua.LTable)
+		if !ok {
+			return say(func(text string) { h.Notify(ctx, "", text, nil) })(L)
+		}
+
+		var actions []string
+
+		if list, ok := options.RawGetString("actions").(*lua.LTable); ok {
+			list.ForEach(func(_, item lua.LValue) { actions = append(actions, item.String()) })
+		}
+
+		chosen := h.Notify(ctx, lua.LVAsString(options.RawGetString("title")), lua.LVAsString(options.RawGetString("body")), actions)
+		if chosen == 0 {
+			L.Push(lua.LNil)
+		} else {
+			L.Push(lua.LNumber(chosen))
+		}
+
+		return 1
+	}))
 
 	if h.Target != "" {
 		veza.RawSetString("target", lua.LString(h.Target))

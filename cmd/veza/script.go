@@ -124,7 +124,13 @@ func scriptHost(name string, log func(text string)) script.Host {
 	return script.Host{
 		Unsafe: settings.ScriptsUnsafe,
 		Log:    log,
-		Notify: func(text string) { onMain(func() { iup.Message(strings.TrimSuffix(name, ".lua"), text) }) },
+		Notify: func(ctx context.Context, title, body string, actions []string) int {
+			if title == "" {
+				title = strings.TrimSuffix(name, ".lua")
+			}
+
+			return scriptNotify(ctx, title, body, actions)
+		},
 		Connections: func(group string) ([]script.Connection, error) {
 			return askMain(func() listed {
 				top := connections.Root

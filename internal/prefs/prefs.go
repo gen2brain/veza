@@ -31,6 +31,9 @@ type Prefs struct {
 	// CloseToTray keeps the application and its sessions running in the notification area when the window is closed.
 	CloseToTray bool `json:"close_to_tray"`
 
+	// Notify shows desktop notifications about sessions that are not in view.
+	Notify bool `json:"notify"`
+
 	// Font is the terminal font family; empty takes the monospaced font of the system.
 	Font string `json:"font"`
 	// FontSize is the terminal font size in points.
@@ -80,6 +83,7 @@ func Default() Prefs {
 		StartShell:     true,
 		ConfirmClose:   true,
 		Tray:           true,
+		Notify:         true,
 		FontSize:       11,
 		Scrollback:     10000,
 		Cursor:         "block",

@@ -38,6 +38,7 @@ func mainDialog() iup.Ihandle {
 	tabs.SetCallback("TABCHANGE_CB", iup.TabChangeFunc(func(_, current, _ iup.Ihandle) int {
 		iup.SetFocus(current)
 		updateStatus()
+		seen()
 
 		return iup.DEFAULT
 	}))

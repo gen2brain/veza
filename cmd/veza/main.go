@@ -69,6 +69,8 @@ func main() {
 
 	dlg := mainDialog()
 	initMainLoop(dlg)
+	initNotify()
+	trackFocus(dlg)
 	dlg.SetCallback("CLOSE_CB", iup.CloseFunc(func(iup.Ihandle) int {
 		if inTray() {
 			hideWindow()

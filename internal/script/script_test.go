@@ -193,6 +193,11 @@ func TestGroup(t *testing.T) {
 	h := d.host()
 	h.Session = nil
 	h.Target = "Lab"
+	h.Notify = func(_ context.Context, title, body string, actions []string) int {
+		d.logs = append(d.logs, title+"/"+body+"/"+strings.Join(actions, ","))
+
+		return len(actions)
+	}
 	h.Connections = func(group string) ([]Connection, error) {
 		all := []Connection{{"core", "Lab/core", "10.0.0.2", "admin", "ssh"}, {"edge", "Lab/edge", "10.0.0.3", "admin", "ssh"}, {"web", "Web/web", "10.1.0.1", "root", "ssh"}}
 
@@ -239,6 +244,8 @@ for _, c in ipairs(veza.group(veza.target):connections()) do
 end
 veza.log(#veza.group():connections(), veza.connection("Web/web").user)
 veza.connection("Web/web"):open()
+veza.notify("plain", 2)
+veza.log(veza.notify{ title = "Tunnel", body = "lost", actions = {"Reconnect", "Ignore"} }, veza.notify{ body = "only text" })
 `
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -248,7 +255,7 @@ veza.connection("Web/web"):open()
 		t.Fatal(err)
 	}
 
-	if got := d.logged(); got != "core /out/core.txt|edge 10.0.0.3 no route to host|3 root" {
+	if got := d.logged(); got != "core /out/core.txt|edge 10.0.0.3 no route to host|3 root|/plain 2/|Tunnel/lost/Reconnect,Ignore|/only text/|2 nil" {
 		t.Errorf("logged %q", got)
 	}
 
