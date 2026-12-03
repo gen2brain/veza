@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -174,6 +175,25 @@ func showSettings() {
 	logs := iup.Text().SetAttributes("VISIBLECOLUMNS=28").SetAttribute("VALUE", settings.LogDir).
 		SetAttribute("CUEBANNER", filepath.Join(iup.GetGlobal("DATADIR"), appName, "logs"))
 
+	browser := func(text iup.Ihandle, title string) iup.Ihandle {
+		b := iup.Button("...").SetAttributes("PADDING=6x2")
+		b.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int {
+			home, _ := os.UserHomeDir()
+
+			if file := chooseFile(title, home); file != "" {
+				text.SetAttribute("VALUE", file)
+			}
+
+			return iup.DEFAULT
+		}))
+
+		return iup.Hbox(text, b).SetAttributes("NGAP=4, ALIGNMENT=ACENTER")
+	}
+
+	keepassFile := iup.Text().SetAttributes("VISIBLECOLUMNS=28").SetAttribute("VALUE", settings.KeePassFile)
+	keepassKey := iup.Text().SetAttributes("VISIBLECOLUMNS=28").SetAttribute("VALUE", settings.KeePassKey).
+		SetAttribute("CUEBANNER", "none")
+
 	names := make([]string, 0, len(settings.Variables))
 	for k := range settings.Variables {
 		names = append(names, k)
@@ -202,6 +222,11 @@ func showSettings() {
 			frame("Connection", "Keepalive seconds", keepalive),
 			frame("Session logs", "Folder", logs),
 		).SetAttributes("GAP=10")},
+		{"KeePass", "A database to read passwords from.", iup.Vbox(
+			frame("Database", "File", browser(keepassFile, "KeePass database"), "Key file", browser(keepassKey, "Key file")),
+			hint("A connection whose password is \"Read from KeePass\" takes it from an entry of this file.\n"+
+				"The master password is asked for once and the file is only read."),
+		).SetAttributes("GAP=8")},
 		{"Variables", "Values shared by every connection.", iup.Vbox(
 			globals,
 			hint("One per line: name = value. Use it as <GV:name> in Expect rules and commands.\n"+
@@ -239,6 +264,8 @@ func showSettings() {
 		next.CopyOnSelect = isOn(autocopy)
 		next.Keepalive, _ = strconv.Atoi(iup.GetAttribute(keepalive, "VALUE"))
 		next.LogDir = strings.TrimSpace(iup.GetAttribute(logs, "VALUE"))
+		next.KeePassFile = strings.TrimSpace(iup.GetAttribute(keepassFile, "VALUE"))
+		next.KeePassKey = strings.TrimSpace(iup.GetAttribute(keepassKey, "VALUE"))
 		next.Variables = map[string]string{}
 
 		for _, line := range strings.Split(iup.GetAttribute(globals, "VALUE"), "\n") {

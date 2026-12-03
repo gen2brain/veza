@@ -53,6 +53,12 @@ func variables(n *store.Node, host string, port int, userName string) subst.Look
 		case "ENV":
 			return os.Getenv(argument), true, nil
 		case "PASS":
+			if n.Resolve().Password == store.KeePass {
+				value, err := keepassPassword(n, askHere)
+
+				return value, true, err
+			}
+
 			if owner := n.PasswordOwner(); owner != nil {
 				if value, err := savedPassword(owner.ID); err == nil {
 					return value, true, nil

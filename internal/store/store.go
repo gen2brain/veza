@@ -45,8 +45,11 @@ type Settings struct {
 	Key string `json:"key,omitempty"`
 	// Agent is "on" or "off".
 	Agent string `json:"agent,omitempty"`
-	// Password is "keyring" when the password is kept in the keyring under the identifier of this node, or "ask".
+	// Password is "keyring" when the password is kept in the keyring under the identifier of this node, "keepass"
+	// when it is read from the entry Entry of the KeePass database, or "ask".
 	Password string `json:"password,omitempty"`
+	// Entry identifies an entry of the KeePass database.
+	Entry string `json:"entry,omitempty"`
 	// Jump is the identifier of the connection to go through, or "none".
 	Jump string `json:"jump,omitempty"`
 	// Legacy is "on" to offer the old algorithms that old devices need, or "off".
@@ -68,6 +71,7 @@ const (
 	Off     = "off"
 	Keyring = "keyring"
 	Ask     = "ask"
+	KeePass = "keepass"
 	None    = "none"
 )
 
@@ -380,6 +384,7 @@ func (n *Node) Inherit() Settings {
 
 		if out.Password == "" {
 			out.Password = p.Password
+			out.Entry = p.Entry
 		}
 
 		if out.Jump == "" {
@@ -487,7 +492,7 @@ func (n *Node) PasswordOwner() *Node {
 		switch p.Password {
 		case Keyring:
 			return p
-		case Ask:
+		case Ask, KeePass:
 			return nil
 		}
 	}

@@ -87,12 +87,65 @@ func editNode(n, parent *store.Node) bool {
 		how = "keyring"
 	}
 
-	mode := choice(n.Password, "Inherited ("+how+")", store.Ask, "Ask every time", store.Keyring, "Keep in the keyring")
+	if how == store.KeePass {
+		how = "KeePass"
+	}
+
+	mode := choice(n.Password, "Inherited ("+how+")", store.Ask, "Ask every time", store.Keyring, "Keep in the keyring", store.KeePass, "Read from KeePass")
 
 	password := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL, PASSWORD=YES")
 	if n.Password == store.Keyring {
 		password.SetAttribute("CUEBANNER", "unchanged")
 	}
+
+	entryID := n.Entry
+	entryName := iup.Label("").SetAttributes("EXPAND=HORIZONTAL, ELLIPSIS=YES")
+
+	nameEntry := func() {
+		keepass.mu.Lock()
+		db := keepass.db
+		keepass.mu.Unlock()
+
+		switch {
+		case entryID == "":
+			entryName.SetAttribute("TITLE", "none chosen")
+		case db == nil:
+			entryName.SetAttribute("TITLE", "chosen (the database is locked)")
+		default:
+			if e, err := db.Entry(entryID); err == nil {
+				entryName.SetAttribute("TITLE", entryTitle(e))
+			} else {
+				entryName.SetAttribute("TITLE", "not in the database any more")
+			}
+		}
+	}
+
+	nameEntry()
+
+	typed := func() {
+		password.SetAttribute("ACTIVE", yesNo(mode.value() == store.Keyring))
+	}
+
+	typed()
+	mode.list.SetCallback("ACTION", iup.ListActionFunc(func(_ iup.Ihandle, _ string, _, state int) int {
+		if state == 1 {
+			typed()
+		}
+
+		return iup.DEFAULT
+	}))
+
+	pick := iup.Button("Choose...").SetAttributes("PADDING=6x2")
+	pick.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int {
+		if e, ok := chooseEntry(); ok {
+			entryID = e.ID
+			nameEntry()
+			mode.list.SetAttribute("VALUE", len(mode.values))
+			typed()
+		}
+
+		return iup.DEFAULT
+	}))
 
 	jumpIDs := []string{"", store.None}
 	jumpTitles := []string{"Inherited (" + jumpName(inherited.Jump) + ")", "None"}
@@ -224,7 +277,8 @@ func editNode(n, parent *store.Node) bool {
 		).SetAttributes("GAP=10")},
 		{"Login", "Keys, passwords and the way to the host.", iup.Vbox(
 			frame("Keys", "Private key", iup.Hbox(key, browse).SetAttributes("NGAP=4, ALIGNMENT=ACENTER"), "Agent", agent.list),
-			frame("Password", "Password", mode.list, "", password),
+			frame("Password", "Password", mode.list, "", password,
+				"KeePass entry", iup.Hbox(entryName, pick).SetAttributes("NGAP=4, ALIGNMENT=ACENTER")),
 			frame("Route", "Jump host", jump, "Old devices", legacy.list),
 		).SetAttributes("GAP=10")},
 		{"Session", "What happens while it runs.", iup.Vbox(
@@ -326,6 +380,12 @@ func editNode(n, parent *store.Node) bool {
 			return iup.DEFAULT
 		}
 
+		if mode.value() == store.KeePass && entryID == "" {
+			iup.MessageError(iup.GetDialog(name), "Choose the KeePass entry the password is read from.")
+
+			return iup.DEFAULT
+		}
+
 		accepted = true
 
 		return iup.CLOSE
@@ -380,6 +440,11 @@ func editNode(n, parent *store.Node) bool {
 
 		was := n.Password
 		n.Password = mode.value()
+		n.Entry = ""
+
+		if n.Password == store.KeePass {
+			n.Entry = entryID
+		}
 
 		switch typed := iup.GetAttribute(password, "VALUE"); {
 		case n.Password == store.Keyring && typed != "":

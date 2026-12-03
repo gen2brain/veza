@@ -70,6 +70,14 @@ func sshConfig(n *store.Node, via *sshconn.Client) *sshconn.Config {
 		}
 	}
 
+	var failed error
+
+	if settings.Password == store.KeePass {
+		if saved, failed = keepassPassword(n, askFromSession); failed == nil {
+			haveSaved = true
+		}
+	}
+
 	cfg := &sshconn.Config{
 		Host:   settings.Host,
 		Port:   settings.Port,
@@ -93,6 +101,10 @@ func sshConfig(n *store.Node, via *sshconn.Client) *sshconn.Config {
 			return askSecret("Passphrase", "Passphrase for "+file)
 		},
 		Password: func() (string, error) {
+			if failed != nil {
+				return "", failed
+			}
+
 			if haveSaved {
 				haveSaved = false
 

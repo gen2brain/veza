@@ -42,6 +42,10 @@ type Prefs struct {
 	// LogDir is where session logs are written; empty takes the data directory of the application.
 	LogDir string `json:"log_dir"`
 
+	// KeePassFile is the KeePass database passwords are read from, KeePassKey its key file; both may be empty.
+	KeePassFile string `json:"keepass_file"`
+	KeePassKey  string `json:"keepass_key"`
+
 	// Variables are the values <GV:name> stands for.
 	Variables map[string]string `json:"variables,omitempty"`
 }
