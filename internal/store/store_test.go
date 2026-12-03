@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/gen2brain/veza/internal/expect"
 )
 
 func sample(t *testing.T) (*Store, map[string]*Node) {
@@ -323,5 +325,29 @@ func TestExpectText(t *testing.T) {
 		if _, err := ParseExpect(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
+	}
+}
+
+func TestAutomation(t *testing.T) {
+	s := New(filepath.Join(t.TempDir(), "c.json"))
+	group := &Node{Kind: Group, Name: "g", Before: "outer", Expect: []expect.Rule{{Pattern: "a", Send: "b"}}}
+	inner := &Node{Kind: Group, Name: "i", After: "inner"}
+	plain := &Node{Kind: Connection, Name: "plain"}
+	own := &Node{Kind: Connection, Name: "own", Before: "mine", Expect: []expect.Rule{{Pattern: "x", Send: "y"}}}
+
+	for _, step := range []struct{ parent, n *Node }{{s.Root, group}, {group, inner}, {inner, plain}, {inner, own}} {
+		if err := s.Add(step.parent, step.n); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	rules, before, after := plain.Automation()
+	if len(rules) != 1 || rules[0].Pattern != "a" || before != "outer" || after != "inner" {
+		t.Fatalf("inherited: %v %q %q", rules, before, after)
+	}
+
+	rules, before, after = own.Automation()
+	if len(rules) != 1 || rules[0].Pattern != "x" || before != "mine" || after != "inner" {
+		t.Fatalf("own: %v %q %q", rules, before, after)
 	}
 }

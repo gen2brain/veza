@@ -442,6 +442,25 @@ func (n *Node) Path() []string {
 	return out
 }
 
+// Automation returns the Expect rules and local commands of n, each from the nearest node that sets it.
+func (n *Node) Automation() (rules []expect.Rule, before, after string) {
+	for p := n; p != nil; p = p.parent {
+		if rules == nil && len(p.Expect) > 0 {
+			rules = p.Expect
+		}
+
+		if before == "" {
+			before = p.Before
+		}
+
+		if after == "" {
+			after = p.After
+		}
+	}
+
+	return rules, before, after
+}
+
 // PasswordOwner returns the node under whose identifier the password of n is kept in the keyring, or nil.
 func (n *Node) PasswordOwner() *Node {
 	for p := n; p != nil; p = p.parent {

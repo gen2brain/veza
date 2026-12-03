@@ -3,6 +3,7 @@ package prefs
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -10,7 +11,7 @@ func TestLoadSave(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sub", "preferences.json")
 
 	p, err := Load(path)
-	if err != nil || p != Default() {
+	if err != nil || !reflect.DeepEqual(p, Default()) {
 		t.Fatalf("missing file: %+v, %v", p, err)
 	}
 
@@ -20,13 +21,14 @@ func TestLoadSave(t *testing.T) {
 	p.FontSize = 14
 	p.Keepalive = 0
 	p.LogDir = "/var/log/veza"
+	p.Variables = map[string]string{"domain": "lab.example"}
 
 	if err := p.Save(path); err != nil {
 		t.Fatal(err)
 	}
 
 	again, err := Load(path)
-	if err != nil || again != p {
+	if err != nil || !reflect.DeepEqual(again, p) {
 		t.Errorf("after saving: %+v, %v", again, err)
 	}
 
@@ -41,7 +43,7 @@ func TestLoadSave(t *testing.T) {
 	want := Default()
 	want.StartShell = false
 
-	if err != nil || fixed != want {
+	if err != nil || !reflect.DeepEqual(fixed, want) {
 		t.Errorf("out of range values: %+v, %v", fixed, err)
 	}
 
@@ -54,7 +56,7 @@ func TestLoadSave(t *testing.T) {
 
 	os.WriteFile(path, []byte(`{`), 0o600)
 
-	if broken, err := Load(path); err == nil || broken != Default() {
+	if broken, err := Load(path); err == nil || !reflect.DeepEqual(broken, Default()) {
 		t.Errorf("broken file: %+v, %v", broken, err)
 	}
 }

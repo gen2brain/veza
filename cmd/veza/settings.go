@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -173,6 +174,21 @@ func showSettings() {
 	logs := iup.Text().SetAttributes("VISIBLECOLUMNS=28").SetAttribute("VALUE", settings.LogDir).
 		SetAttribute("CUEBANNER", filepath.Join(iup.GetGlobal("DATADIR"), appName, "logs"))
 
+	names := make([]string, 0, len(settings.Variables))
+	for k := range settings.Variables {
+		names = append(names, k)
+	}
+
+	sort.Strings(names)
+
+	var defined strings.Builder
+	for _, k := range names {
+		defined.WriteString(k + " = " + settings.Variables[k] + "\n")
+	}
+
+	globals := iup.Text().SetAttributes("MULTILINE=YES, VISIBLECOLUMNS=36, VISIBLELINES=8, EXPAND=YES, FONTFACE=Monospace")
+	globals.SetAttribute("VALUE", defined.String())
+
 	pages := []page{
 		{"General", "How the application starts and looks.", iup.Vbox(
 			frame("Window", "Appearance", appearance, "Local shell at start", startShell, "Ask before closing sessions", confirmClose),
@@ -186,6 +202,11 @@ func showSettings() {
 			frame("Connection", "Keepalive seconds", keepalive),
 			frame("Session logs", "Folder", logs),
 		).SetAttributes("GAP=10")},
+		{"Variables", "Values shared by every connection.", iup.Vbox(
+			globals,
+			hint("One per line: name = value. Use it as <GV:name> in Expect rules and commands.\n"+
+				"The file is not encrypted: passwords belong in the keyring, as <PASS>."),
+		).SetAttributes("GAP=8")},
 	}
 
 	save := iup.Button("Save").SetAttributes("PADDING=14x4")
@@ -218,6 +239,24 @@ func showSettings() {
 		next.CopyOnSelect = isOn(autocopy)
 		next.Keepalive, _ = strconv.Atoi(iup.GetAttribute(keepalive, "VALUE"))
 		next.LogDir = strings.TrimSpace(iup.GetAttribute(logs, "VALUE"))
+		next.Variables = map[string]string{}
+
+		for _, line := range strings.Split(iup.GetAttribute(globals, "VALUE"), "\n") {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+
+			k, v, found := strings.Cut(line, "=")
+			if k = strings.TrimSpace(k); !found || k == "" || strings.ContainsAny(k, "<>: ") {
+				iup.MessageError(iup.GetDialog(globals), "A variable is written as: name = value. The name has no spaces.")
+				iup.SetFocus(globals)
+
+				return iup.DEFAULT
+			}
+
+			next.Variables[k] = strings.TrimSpace(v)
+		}
+
 		next.Normalize()
 
 		settings = next

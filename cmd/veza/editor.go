@@ -11,6 +11,7 @@ import (
 	"github.com/gen2brain/iup-go/iup"
 	"github.com/gen2brain/secret"
 
+	"github.com/gen2brain/veza/internal/expect"
 	"github.com/gen2brain/veza/internal/store"
 )
 
@@ -158,21 +159,33 @@ func editNode(n, parent *store.Node) bool {
 		).SetAttributes("GAP=10")},
 	}
 
-	if !group {
-		pages = append(pages,
-			page{"Forwards", "Ports carried through the SSH connection.", iup.Vbox(
-				forwards,
-				hint("One per line, as for ssh:\nL 8080:host:80\nR 2222:localhost:22\nD 1080"),
-			).SetAttributes("GAP=8")},
-			page{"Automation", "Typed answers and local commands.", iup.Vbox(
-				iup.Label("Expect"),
-				rules,
-				hint("One rule per line: pattern => text to type, for example assword: => <PASS>\n"+
-					"Variables: <IP> <PORT> <USER> <PASS> <NAME> <ENV:x> <CMD:x> <ASK:x>"),
-				frame("Local commands", "Run before", before, "Run after", after),
-			).SetAttributes("GAP=8")},
-		)
+	inheritedRules, inheritedBefore, inheritedAfter := []expect.Rule(nil), "", ""
+	if parent != nil {
+		inheritedRules, inheritedBefore, inheritedAfter = parent.Automation()
 	}
+
+	before.SetAttribute("CUEBANNER", inheritedBefore)
+	after.SetAttribute("CUEBANNER", inheritedAfter)
+
+	rulesHint := "One rule per line: pattern => text to type, for example assword: => <PASS>\n" +
+		"Variables: <IP> <PORT> <USER> <PASS> <NAME> <GV:x> <ENV:x> <CMD:x> <ASK:x>"
+	if len(inheritedRules) > 0 {
+		rulesHint += fmt.Sprintf("\nLeft empty, the %d rules of the group apply.", len(inheritedRules))
+	}
+
+	if !group {
+		pages = append(pages, page{"Forwards", "Ports carried through the SSH connection.", iup.Vbox(
+			forwards,
+			hint("One per line, as for ssh:\nL 8080:host:80\nR 2222:localhost:22\nD 1080"),
+		).SetAttributes("GAP=8")})
+	}
+
+	pages = append(pages, page{"Automation", "Typed answers and local commands.", iup.Vbox(
+		iup.Label("Expect"),
+		rules,
+		hint(rulesHint),
+		frame("Local commands", "Run before", before, "Run after", after),
+	).SetAttributes("GAP=8")})
 
 	accepted := false
 
@@ -250,10 +263,11 @@ func editNode(n, parent *store.Node) bool {
 
 		if !group {
 			n.Forwards, _ = store.ParseForwards(iup.GetAttribute(forwards, "VALUE"))
-			n.Expect, _ = store.ParseExpect(iup.GetAttribute(rules, "VALUE"))
-			n.Before = strings.TrimSpace(iup.GetAttribute(before, "VALUE"))
-			n.After = strings.TrimSpace(iup.GetAttribute(after, "VALUE"))
 		}
+
+		n.Expect, _ = store.ParseExpect(iup.GetAttribute(rules, "VALUE"))
+		n.Before = strings.TrimSpace(iup.GetAttribute(before, "VALUE"))
+		n.After = strings.TrimSpace(iup.GetAttribute(after, "VALUE"))
 
 		if v := jump.GetInt("VALUE"); v >= 1 && v <= len(jumpIDs) {
 			n.Jump = jumpIDs[v-1]

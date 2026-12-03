@@ -41,6 +41,9 @@ type Prefs struct {
 	Keepalive int `json:"keepalive"`
 	// LogDir is where session logs are written; empty takes the data directory of the application.
 	LogDir string `json:"log_dir"`
+
+	// Variables are the values <GV:name> stands for.
+	Variables map[string]string `json:"variables,omitempty"`
 }
 
 // Default returns the preferences of a new installation.

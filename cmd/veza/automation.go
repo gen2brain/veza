@@ -43,6 +43,13 @@ func variables(n *store.Node, host string, port int, userName string) subst.Look
 			return time.Now().Format("2006-01-02"), true, nil
 		case "TIME":
 			return time.Now().Format("15:04:05"), true, nil
+		case "GV":
+			value, ok := settings.Variables[argument]
+			if !ok {
+				return "", true, errors.New("there is no such variable in the preferences")
+			}
+
+			return value, true, nil
 		case "ENV":
 			return os.Getenv(argument), true, nil
 		case "PASS":
@@ -95,15 +102,17 @@ func automate(n *store.Node, host string, port int, userName string) (automation
 		err error
 	)
 
-	if a.before, err = subst.Expand(n.Before, lookup); err != nil {
+	rules, before, after := n.Automation()
+
+	if a.before, err = subst.Expand(before, lookup); err != nil {
 		return a, err
 	}
 
-	if a.after, err = subst.Expand(n.After, lookup); err != nil {
+	if a.after, err = subst.Expand(after, lookup); err != nil {
 		return a, err
 	}
 
-	for _, r := range n.Expect {
+	for _, r := range rules {
 		if r.Send, err = subst.Expand(r.Send, lookup); err != nil {
 			return a, err
 		}
