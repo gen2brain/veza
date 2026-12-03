@@ -3,10 +3,15 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/gen2brain/iup-go/iup"
+
+	"github.com/gen2brain/veza/internal/termlog"
 )
 
 const (
@@ -31,19 +36,43 @@ type streamTab struct {
 	scheduled bool
 	closed    bool
 
-	input chan func(stream)
+	input     chan func(stream)
+	wake      chan struct{}
+	connected atomic.Bool
+	log       *termlog.Writer
 }
 
-func openStream(title string, start func(ctx context.Context, t *streamTab) (stream, error)) {
+type streamOptions struct {
+	reconnect bool
+	logFile   string
+}
+
+const (
+	retryFirst = 3 * time.Second
+	retryLimit = time.Minute
+)
+
+func openStream(title string, options streamOptions, start func(ctx context.Context, t *streamTab) (stream, error)) {
 	term := iup.Terminal().SetAttributes("EXPAND=YES, SCROLLBACKLINES=10000")
 
 	ctx, cancel := context.WithCancel(context.Background())
 
-	t := &streamTab{session: &session{title: title, view: term}, term: term, cancel: cancel, input: make(chan func(stream), inputQueue)}
+	t := &streamTab{session: &session{title: title, view: term}, term: term, cancel: cancel, input: make(chan func(stream), inputQueue), wake: make(chan struct{}, 1)}
 	t.room = sync.NewCond(&t.mu)
 	t.close = t.stop
 
 	term.SetCallback("INPUT_CB", iup.TerminalInputFunc(func(_ iup.Ihandle, data []byte) int {
+		if !t.connected.Load() {
+			if bytes.ContainsAny(data, "\r\n") {
+				select {
+				case t.wake <- struct{}{}:
+				default:
+				}
+			}
+
+			return iup.DEFAULT
+		}
+
 		data = bytes.Clone(data)
 		t.send(func(s stream) { s.Write(data) })
 
@@ -65,7 +94,7 @@ func openStream(title string, start func(ctx context.Context, t *streamTab) (str
 
 	addSession(t.session)
 
-	go t.run(ctx, start)
+	go t.run(ctx, options, start)
 }
 
 func (t *streamTab) send(f func(stream)) {
@@ -79,22 +108,118 @@ func (t *streamTab) size() (int, int) {
 	return t.term.GetInt("COLUMNS"), t.term.GetInt("LINES")
 }
 
-func (t *streamTab) run(ctx context.Context, start func(ctx context.Context, t *streamTab) (stream, error)) {
-	s, err := start(ctx, t)
-	if err != nil {
-		if ctx.Err() == nil {
-			t.print("\r\n\033[31m" + err.Error() + "\033[0m\r\n")
-		}
+func (t *streamTab) run(ctx context.Context, options streamOptions, start func(ctx context.Context, t *streamTab) (stream, error)) {
+	if options.logFile != "" {
+		log, err := termlog.Create(options.logFile)
+		if err != nil {
+			t.print("\033[31mThe session log was not opened: " + err.Error() + "\033[0m\r\n")
+		} else {
+			t.mu.Lock()
+			t.log = log
+			t.mu.Unlock()
 
-		return
+			t.print("\033[2mSession log: " + options.logFile + "\033[0m\r\n")
+
+			defer log.Close()
+		}
 	}
 
-	defer s.Close()
+	delay := retryFirst
+
+	for {
+		began := time.Now()
+		dropped := false
+
+		s, err := start(ctx, t)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+
+			t.print("\r\n\033[31m" + err.Error() + "\033[0m\r\n")
+		} else {
+			t.serve(ctx, s)
+
+			if ctx.Err() != nil {
+				s.Close()
+
+				return
+			}
+
+			if d, ok := s.(interface{ Dropped() bool }); ok {
+				dropped = d.Dropped()
+			}
+
+			s.Close()
+
+			if dropped {
+				t.print("\r\n\033[33mThe connection was lost.\033[0m\r\n")
+			} else {
+				t.print("\r\n\033[33mThe session has ended.\033[0m\r\n")
+			}
+		}
+
+		t.flushLog()
+
+		if time.Since(began) > retryLimit {
+			delay = retryFirst
+		}
+
+		var timer <-chan time.Time
+
+		if options.reconnect && dropped {
+			t.print(fmt.Sprintf("\033[2mReconnecting in %d seconds, press Enter to do it now.\033[0m\r\n", int(delay.Seconds())))
+			timer = time.After(delay)
+			delay = min(2*delay, retryLimit)
+		} else {
+			t.print("\033[2mPress Enter to connect again.\033[0m\r\n")
+		}
+
+		select {
+		case <-t.wake:
+		default:
+		}
+
+		select {
+		case <-t.wake:
+		case <-timer:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (t *streamTab) flushLog() {
+	t.mu.Lock()
+	log := t.log
+	t.mu.Unlock()
+
+	if log != nil {
+		log.Flush()
+	}
+}
+
+func (t *streamTab) serve(ctx context.Context, s stream) {
+	t.connected.Store(true)
+	defer t.connected.Store(false)
+
+	for {
+		select {
+		case <-t.input:
+			continue
+		default:
+		}
+
+		break
+	}
 
 	onMain(func() {
 		if pos := position(t.session); pos >= 0 && pos == iup.GetHandle("tabs").GetInt("VALUEPOS") {
 			iup.SetFocus(t.term)
 		}
+
+		cols, rows := t.size()
+		t.send(func(s stream) { s.Resize(cols, rows) })
 	})
 
 	done := make(chan struct{})
@@ -121,8 +246,6 @@ func (t *streamTab) run(ctx context.Context, start func(ctx context.Context, t *
 		case f := <-t.input:
 			f(s)
 		case <-done:
-			t.print("\r\n\033[33mThe connection is closed.\033[0m\r\n")
-
 			return
 		case <-ctx.Done():
 			return
@@ -147,6 +270,10 @@ func (t *streamTab) output(data []byte) {
 		return
 	}
 
+	if t.log != nil {
+		t.log.Write(data)
+	}
+
 	t.pending = append(t.pending, data...)
 	schedule := !t.scheduled
 	t.scheduled = true
@@ -163,8 +290,13 @@ func (t *streamTab) flush() {
 	t.pending = nil
 	t.scheduled = false
 	closed := t.closed
+	log := t.log
 	t.room.Broadcast()
 	t.mu.Unlock()
+
+	if log != nil {
+		log.Sync()
+	}
 
 	if closed || len(data) == 0 {
 		return

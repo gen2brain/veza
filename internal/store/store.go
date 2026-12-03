@@ -49,6 +49,10 @@ type Settings struct {
 	Jump string `json:"jump,omitempty"`
 	// Legacy is "on" to offer the old algorithms that old devices need, or "off".
 	Legacy string `json:"legacy,omitempty"`
+	// Reconnect is "on" to connect again by itself when the connection drops, or "off".
+	Reconnect string `json:"reconnect,omitempty"`
+	// Log is "on" to write the session to a file, or "off".
+	Log string `json:"log,omitempty"`
 }
 
 const (
@@ -345,10 +349,26 @@ func (n *Node) Resolve() Settings {
 		if out.Legacy == "" {
 			out.Legacy = p.Legacy
 		}
+
+		if out.Reconnect == "" {
+			out.Reconnect = p.Reconnect
+		}
+
+		if out.Log == "" {
+			out.Log = p.Log
+		}
 	}
 
 	if out.Legacy == "" {
 		out.Legacy = Off
+	}
+
+	if out.Reconnect == "" {
+		out.Reconnect = Off
+	}
+
+	if out.Log == "" {
+		out.Log = Off
 	}
 
 	if out.Agent == "" {

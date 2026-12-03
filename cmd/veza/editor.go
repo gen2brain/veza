@@ -124,6 +124,9 @@ func editNode(n, parent *store.Node) bool {
 	forwards.SetAttribute("VALUE", strings.Join(lines, "\n"))
 	forwards.SetAttribute("TIP", "One per line, as for ssh:\nL 8080:host:80\nR 2222:localhost:22\nD 1080")
 
+	reconnect := choice(n.Reconnect, "Inherited ("+inherited.Reconnect+")", store.On, "Reconnect by itself", store.Off, "Wait for Enter")
+	logging := choice(n.Log, "Inherited ("+inherited.Log+")", store.On, "Write the session to a file", store.Off, "No log")
+
 	pairs := []any{"Name", name, "Protocol", protocol}
 	if !group {
 		pairs = append(pairs, "Host", host)
@@ -131,7 +134,7 @@ func editNode(n, parent *store.Node) bool {
 
 	pairs = append(pairs, "Port", port, "User", user,
 		"Private key", iup.Hbox(key, browse).SetAttributes("NGAP=4, ALIGNMENT=ACENTER"),
-		"Agent", agent.list, "Password", mode.list, "", password, "Jump host", jump, "Old devices", legacy.list)
+		"Agent", agent.list, "Password", mode.list, "", password, "Jump host", jump, "Old devices", legacy.list, "When it drops", reconnect.list, "Session log", logging.list)
 
 	if !group {
 		pairs = append(pairs, "Forwards", forwards)
@@ -195,6 +198,8 @@ func editNode(n, parent *store.Node) bool {
 		n.Key = strings.TrimSpace(iup.GetAttribute(key, "VALUE"))
 		n.Agent = agent.value()
 		n.Legacy = legacy.value()
+		n.Reconnect = reconnect.value()
+		n.Log = logging.value()
 
 		if !group {
 			n.Forwards, _ = store.ParseForwards(iup.GetAttribute(forwards, "VALUE"))

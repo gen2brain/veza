@@ -293,6 +293,13 @@ func (s *Shell) Wait() error {
 	return s.err
 }
 
+// Dropped reports if the connection was lost and the shell did not exit by itself; call it after Read returned io.EOF.
+func (s *Shell) Dropped() bool {
+	var exit *ssh.ExitError
+
+	return s.Wait() != nil && !errors.As(s.err, &exit)
+}
+
 // Close ends the shell.
 func (s *Shell) Close() error {
 	s.once.Do(func() {

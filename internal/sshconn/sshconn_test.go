@@ -415,8 +415,10 @@ func TestPasswordShell(t *testing.T) {
 
 	r := bufio.NewReader(shell)
 
-	if got := until(t, r, "on stderr"); !strings.Contains(got, "ready") {
-		t.Errorf("start: %q", got)
+	if got := until(t, r, "\n"); !strings.Contains(got, "ready") {
+		until(t, r, "ready")
+	} else {
+		until(t, r, "on stderr")
 	}
 
 	fmt.Fprint(shell, "hello\n")
@@ -439,10 +441,30 @@ func TestPasswordShell(t *testing.T) {
 		t.Errorf("after the end: %v", err)
 	}
 
+	if shell.Dropped() {
+		t.Error("an exit counts as a dropped connection")
+	}
+
+	lost, err := c.Shell("vt100", 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lost.Close()
+
+	until(t, bufio.NewReader(lost), "ready")
+
+	go io.Copy(io.Discard, lost)
+
+	c.Client.Close()
+
+	if !lost.Dropped() {
+		t.Error("a closed connection does not count as dropped")
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if len(s.started) != 1 || s.started[0] != "xterm-256color 100x30" {
+	if len(s.started) != 2 || s.started[0] != "xterm-256color 100x30" || s.started[1] != "vt100 80x24" {
 		t.Errorf("pty requests: %v", s.started)
 	}
 }

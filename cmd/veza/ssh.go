@@ -13,6 +13,7 @@ import (
 
 	"github.com/gen2brain/veza/internal/sshconn"
 	"github.com/gen2brain/veza/internal/store"
+	"github.com/gen2brain/veza/internal/termlog"
 )
 
 const (
@@ -170,7 +171,14 @@ func openSSH(n *store.Node) {
 		return
 	}
 
-	openStream(n.Name, func(ctx context.Context, t *streamTab) (stream, error) {
+	settings := n.Resolve()
+	options := streamOptions{reconnect: settings.Reconnect == store.On}
+
+	if settings.Log == store.On {
+		options.logFile = filepath.Join(iup.GetGlobal("DATADIR"), appName, "logs", termlog.Name(n.Name, time.Now().Format("20060102-150405")))
+	}
+
+	openStream(n.Name, options, func(ctx context.Context, t *streamTab) (stream, error) {
 		var clients []*sshconn.Client
 
 		for _, hop := range append(jumps, n) {
