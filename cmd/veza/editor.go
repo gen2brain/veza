@@ -184,6 +184,17 @@ func editNode(n, parent *store.Node) bool {
 	cluster.SetAttribute("CUEBANNER", inherited.Cluster)
 	cluster.SetAttribute("TIP", "Sessions with the same cluster name receive what is typed into any of them.")
 
+	domain := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.Domain)
+	domain.SetAttribute("CUEBANNER", inherited.Domain)
+	domain.SetAttribute("TIP", "The Windows domain of an RDP login; it can also be written in the user name as DOMAIN\\user.")
+
+	watching := "keyboard and mouse"
+	if inherited.ViewOnly == store.On {
+		watching = "view only"
+	}
+
+	viewOnly := choice(n.ViewOnly, "Inherited ("+watching+")", store.Off, "Keyboard and mouse", store.On, "View only")
+
 	macros := iup.Text().SetAttributes("MULTILINE=YES, VISIBLECOLUMNS=36, VISIBLELINES=6, EXPAND=YES, FONTFACE=Monospace")
 	macros.SetAttribute("VALUE", store.FormatMacros(n.Macros))
 
@@ -283,6 +294,7 @@ func editNode(n, parent *store.Node) bool {
 		).SetAttributes("GAP=10")},
 		{"Session", "What happens while it runs.", iup.Vbox(
 			frame("Session", "When it drops", reconnect.list, "Session log", logging.list, "Cluster", cluster),
+			frame("Remote desktop", "Domain", domain, "Input", viewOnly.list),
 		).SetAttributes("GAP=10")},
 	}
 
@@ -424,6 +436,8 @@ func editNode(n, parent *store.Node) bool {
 
 		n.Baud, _ = strconv.Atoi(iup.GetAttribute(baud, "VALUE"))
 		n.Framing = framing.value()
+		n.Domain = strings.TrimSpace(iup.GetAttribute(domain, "VALUE"))
+		n.ViewOnly = viewOnly.value()
 		n.Cluster = strings.TrimSpace(iup.GetAttribute(cluster, "VALUE"))
 		n.Macros, _ = store.ParseMacros(iup.GetAttribute(macros, "VALUE"))
 		n.Expect, _ = store.ParseExpect(iup.GetAttribute(rules, "VALUE"))

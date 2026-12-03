@@ -30,6 +30,7 @@ type display struct {
 	message   string
 
 	frame   func(f func(pix []byte, width, height int))
+	locked  bool
 	copied  string
 	offered string
 	cursors map[[sha256.Size]byte]iup.Ihandle
@@ -257,6 +258,10 @@ func (d *display) copyOut(text string) {
 }
 
 func (d *display) copyIn() (string, bool) {
+	if d.locked {
+		return "", false
+	}
+
 	clipboard := iup.Clipboard()
 	text := iup.GetAttribute(clipboard, "TEXT")
 	iup.Destroy(clipboard)

@@ -60,6 +60,10 @@ type Settings struct {
 	Log string `json:"log,omitempty"`
 	// Cluster names the set of sessions that receive what is typed into any of them.
 	Cluster string `json:"cluster,omitempty"`
+	// Domain is the Windows domain of an RDP login.
+	Domain string `json:"domain,omitempty"`
+	// ViewOnly is "on" to watch a remote desktop without sending keys or the pointer, or "off".
+	ViewOnly string `json:"view_only,omitempty"`
 	// Device is the serial device, Baud its speed and Framing its character format such as "8N1".
 	Device  string `json:"device,omitempty"`
 	Baud    int    `json:"baud,omitempty"`
@@ -411,6 +415,14 @@ func (n *Node) Inherit() Settings {
 			out.Baud = p.Baud
 		}
 
+		if out.Domain == "" {
+			out.Domain = p.Domain
+		}
+
+		if out.ViewOnly == "" {
+			out.ViewOnly = p.ViewOnly
+		}
+
 		if out.Framing == "" {
 			out.Framing = p.Framing
 		}
@@ -426,6 +438,10 @@ func (n *Node) Inherit() Settings {
 
 	if out.Log == "" {
 		out.Log = Off
+	}
+
+	if out.ViewOnly == "" {
+		out.ViewOnly = Off
 	}
 
 	return out

@@ -153,7 +153,7 @@ func openRDP(n *store.Node) {
 		return
 	}
 
-	domain, userName := "", loginUser(n)
+	domain, userName := resolved.Domain, loginUser(n)
 	if d, u, ok := strings.Cut(userName, "\\"); ok {
 		domain, userName = d, u
 	}
@@ -165,8 +165,9 @@ func openRDP(n *store.Node) {
 	t := &rdpTab{display: newDisplay(n.Name, "Connecting to "+address+"..."), cancel: cancel}
 	canvas := t.canvas
 	t.close = t.stop
-	t.actions = []action{{"Send Ctrl+Alt+Del", func() {
-		t.input(func(c *rdp.Client) {
+	t.locked = resolved.ViewOnly == store.On
+	t.actions = []action{{"View only on or off", func() { t.locked = !t.locked }}, {"Send Ctrl+Alt+Del", func() {
+		t.control(func(c *rdp.Client) {
 			c.KeyScancode(0x1D, true, false)
 			c.KeyScancode(0x38, true, false)
 			c.KeyScancode(0x53, true, true)
@@ -178,7 +179,7 @@ func openRDP(n *store.Node) {
 
 	canvas.SetCallback("MOTION_CB", iup.MotionFunc(func(_ iup.Ihandle, x, y int, _ string) int {
 		x, y = t.remote(x, y)
-		t.input(func(c *rdp.Client) { c.MouseMove(uint16(max(x, 0)), uint16(max(y, 0))) })
+		t.control(func(c *rdp.Client) { c.MouseMove(uint16(max(x, 0)), uint16(max(y, 0))) })
 
 		return iup.DEFAULT
 	}))
@@ -198,19 +199,19 @@ func openRDP(n *store.Node) {
 
 		x, y = t.remote(x, y)
 
-		t.input(func(c *rdp.Client) { c.MouseButton(which, pressed == 1, uint16(max(x, 0)), uint16(max(y, 0))) })
+		t.control(func(c *rdp.Client) { c.MouseButton(which, pressed == 1, uint16(max(x, 0)), uint16(max(y, 0))) })
 
 		return iup.DEFAULT
 	}))
 	canvas.SetCallback("WHEEL_CB", iup.WheelFunc(func(_ iup.Ihandle, delta float64, x, y int, _ string) int {
 		x, y = t.remote(x, y)
-		t.input(func(c *rdp.Client) { c.MouseWheel(uint16(max(x, 0)), uint16(max(y, 0)), int16(delta*120)) })
+		t.control(func(c *rdp.Client) { c.MouseWheel(uint16(max(x, 0)), uint16(max(y, 0)), int16(delta*120)) })
 
 		return iup.DEFAULT
 	}))
 	canvas.SetCallback("KEYPRESS_CB", iup.KeyPressFunc(func(_ iup.Ihandle, key, press int) int {
 		if sc, ok := rdpKeys[iup.XKeyBase(key)]; ok {
-			t.input(func(c *rdp.Client) { c.KeyScancode(sc.code, press == 1, sc.extended) })
+			t.control(func(c *rdp.Client) { c.KeyScancode(sc.code, press == 1, sc.extended) })
 		}
 
 		return iup.IGNORE
@@ -231,6 +232,12 @@ func openRDP(n *store.Node) {
 		return iup.DEFAULT
 	}))
 	addSession(t.session)
+}
+
+func (t *rdpTab) control(f func(c *rdp.Client)) {
+	if !t.locked {
+		t.input(f)
+	}
 }
 
 func (t *rdpTab) input(f func(c *rdp.Client)) {

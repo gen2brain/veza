@@ -68,11 +68,13 @@ func openVNC(n *store.Node) {
 
 	t := &vncTab{display: newDisplay(n.Name, "Connecting to "+address+"..."), cancel: cancel}
 	t.close = cancel
+	t.locked = resolved.ViewOnly == store.On
+	t.actions = []action{{"View only on or off", func() { t.locked = !t.locked }}}
 	canvas := t.canvas
 
 	canvas.SetCallback("MOTION_CB", iup.MotionFunc(func(_ iup.Ihandle, x, y int, _ string) int {
 		x, y = t.remote(x, y)
-		t.input(func(c *rfb.Conn) { c.Pointer(x, y, t.buttons) })
+		t.control(func(c *rfb.Conn) { c.Pointer(x, y, t.buttons) })
 
 		return iup.DEFAULT
 	}))
@@ -95,7 +97,7 @@ func openVNC(n *store.Node) {
 			t.buttons &^= bit
 		}
 
-		t.input(func(c *rfb.Conn) { c.Pointer(x, y, t.buttons) })
+		t.control(func(c *rfb.Conn) { c.Pointer(x, y, t.buttons) })
 
 		return iup.DEFAULT
 	}))
@@ -107,7 +109,7 @@ func openVNC(n *store.Node) {
 
 		x, y = t.remote(x, y)
 
-		t.input(func(c *rfb.Conn) {
+		t.control(func(c *rfb.Conn) {
 			c.Pointer(x, y, t.buttons|bit)
 			c.Pointer(x, y, t.buttons)
 		})
@@ -116,7 +118,7 @@ func openVNC(n *store.Node) {
 	}))
 	canvas.SetCallback("KEYPRESS_CB", iup.KeyPressFunc(func(_ iup.Ihandle, key, press int) int {
 		if sym, ok := keysym(key); ok {
-			t.input(func(c *rfb.Conn) { c.Key(sym, press == 1) })
+			t.control(func(c *rfb.Conn) { c.Key(sym, press == 1) })
 		}
 
 		return iup.IGNORE
@@ -132,6 +134,12 @@ func openVNC(n *store.Node) {
 	addSession(t.session)
 
 	go t.run(ctx, n, hops, address, userName)
+}
+
+func (t *vncTab) control(f func(c *rfb.Conn)) {
+	if !t.locked {
+		t.input(f)
+	}
 }
 
 func (t *vncTab) input(f func(c *rfb.Conn)) {
