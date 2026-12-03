@@ -325,7 +325,7 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 
 	comp := rdp.NewCompositor()
 	comp.OnFrame = func(dirty image.Rectangle) { t.drawFrame(comp, dirty) }
-	options = append(options, rdp.WithGFX(comp, rdp.GFXOptions{}))
+	options = append(options, rdp.WithGFX(comp, rdp.GFXOptions{H264: newAVC}))
 
 	c := rdp.NewClient(address, domain, userName, "", options...)
 	c.OnBitmap = func(rects []bitmap.Rect) { t.paint(c, rects) }
