@@ -27,6 +27,7 @@ var iconShapes = map[string]string{
 	"folder":   `<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>`,
 	"group":    `<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/>`,
 	"import":   `<path d="M12 4v10M8 10l4 4 4-4M5 19h14"/>`,
+	"recent":   `<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>`,
 	"connect":  `<path d="M8 5l11 7-11 7z"/>`,
 	"terminal": `<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/>`,
 	"prompt":   `<path d="M5 7l5 5-5 5M12 17h7"/>`,

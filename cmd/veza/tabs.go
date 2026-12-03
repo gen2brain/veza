@@ -44,6 +44,8 @@ func connect(n *store.Node) {
 
 	s := n.Resolve()
 
+	remember(n)
+
 	switch s.Protocol {
 	case "shell":
 		openShell(n.Name, s.Host)
@@ -358,7 +360,17 @@ func tabMenu(_ iup.Ihandle, pos int) int {
 		entries = append(entries, iup.Separator())
 	}
 
-	entries = append(entries, item("Details", func() { showDetails(s) }), item("Close", func() { closeSession(s) }))
+	if iup.GetClassName(s.view) == "terminal" {
+		entries = append(entries, item("Find...", func() { showFind(s.view) }))
+	}
+
+	entries = append(entries, item("Duplicate", func() {
+		if s.node != nil {
+			connect(s.node)
+		} else {
+			openShell("Shell", "")
+		}
+	}), item("Details", func() { showDetails(s) }), item("Close", func() { closeSession(s) }))
 
 	menu := iup.Menu(entries...)
 	iup.Popup(menu, iup.MOUSEPOS, iup.MOUSEPOS)

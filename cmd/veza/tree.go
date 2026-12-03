@@ -13,6 +13,8 @@ var (
 	treeNodes = map[uintptr]*store.Node{}
 	treeKeys  = map[*store.Node]uintptr{}
 	treeNext  uintptr
+
+	treeFilter []string
 )
 
 func fillTree() {
@@ -36,6 +38,10 @@ func addChildren(tree iup.Ihandle, parent *store.Node, parentID int) {
 	last := -1
 
 	for _, n := range parent.Children {
+		if !shown(n, treeFilter) {
+			continue
+		}
+
 		kind := "LEAF"
 		if n.Kind == store.Group {
 			kind = "BRANCH"
@@ -54,6 +60,10 @@ func addChildren(tree iup.Ihandle, parent *store.Node, parentID int) {
 			iup.SetAttributeId(tree, "IMAGEEXPANDED", last, icon("folder"))
 		} else {
 			iup.SetAttributeId(tree, "IMAGE", last, nodeIcon(n.Resolve().Protocol))
+
+			if n.Favourite {
+				iup.SetAttributeId(tree, "TITLE", last, n.Name+"  ★")
+			}
 		}
 
 		treeNext++
@@ -63,6 +73,58 @@ func addChildren(tree iup.Ihandle, parent *store.Node, parentID int) {
 
 		addChildren(tree, n, last)
 	}
+}
+
+func favouriteItem(n *store.Node) iup.Ihandle {
+	if n.Kind != store.Connection {
+		return iup.Separator()
+	}
+
+	title := "Add to favourites"
+	if n.Favourite {
+		title = "Remove from favourites"
+	}
+
+	return item(title, func() {
+		n.Favourite = !n.Favourite
+		save()
+		fillTree()
+	})
+}
+
+func matches(n *store.Node, words []string) bool {
+	if len(words) == 0 {
+		return true
+	}
+
+	s := n.Resolve()
+	text := strings.ToLower(strings.Join(n.Path(), " ") + " " + s.Host + " " + s.User + " " + s.Protocol + " " + s.Device)
+
+	for _, w := range words {
+		if !strings.Contains(text, w) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func shown(n *store.Node, words []string) bool {
+	if n.Kind == store.Connection {
+		return matches(n, words)
+	}
+
+	if len(words) == 0 {
+		return true
+	}
+
+	for _, c := range n.Children {
+		if shown(c, words) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func treeNode(id int) *store.Node {
@@ -250,6 +312,7 @@ func treeMenu(tree iup.Ihandle, id int) int {
 			}
 		}),
 		item("Rename", func() { tree.SetAttribute("RENAME", "YES") }),
+		favouriteItem(n),
 		item("Delete", func() { deleteNode(n) }),
 	)
 
@@ -305,9 +368,18 @@ func treeRenamed(_ iup.Ihandle, id int, title string) int {
 		return iup.IGNORE
 	}
 
-	n.Name = strings.TrimSpace(title)
+	title = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(title), "★"))
+	if title == "" {
+		return iup.IGNORE
+	}
+
+	n.Name = title
 	save()
 	updateStatus()
+
+	if n.Favourite {
+		onMain(fillTree)
+	}
 
 	return iup.DEFAULT
 }

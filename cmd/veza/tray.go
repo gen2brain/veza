@@ -53,6 +53,13 @@ func trayMenu() {
 
 	entries := []iup.Ihandle{item("Show veza", showWindow), iup.Separator()}
 
+	if quick := quickEntries(func(n *store.Node) {
+		showWindow()
+		connect(n)
+	}); len(quick) > 0 {
+		entries = append(append(entries, quick...), iup.Separator())
+	}
+
 	if nodes := nodeMenu(connections.Root); len(nodes) > 0 {
 		entries = append(append(entries, nodes...), iup.Separator())
 	}

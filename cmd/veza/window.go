@@ -1,7 +1,10 @@
 package main
 
 import (
+	"strings"
+
 	"fmt"
+	"github.com/gen2brain/veza/internal/store"
 
 	"github.com/gen2brain/iup-go/iup"
 )
@@ -49,6 +52,7 @@ func mainDialog() iup.Ihandle {
 		}), "import").SetAttribute("TIP", "Bring in connections from Ásbrú, PAC Manager, PuTTY, Remmina or ~/.ssh/config"),
 		iup.Label("").SetAttribute("SEPARATOR", "VERTICAL"),
 		withIcon(button("Connect", func() { connect(selectedNode()) }), "connect").SetAttribute("TIP", "Open the selected connection in a new tab (a double click does the same)"),
+		withIcon(button("Recent", recentMenu), "recent").SetAttribute("TIP", "Favourites and the connections opened last"),
 		withIcon(button("Local shell", func() { openShell("Shell", "") }), "prompt").SetAttribute("TIP", "Open a shell on this computer in a new tab"),
 		iup.Label("").SetAttribute("SEPARATOR", "VERTICAL"),
 		quickConnect(),
@@ -56,7 +60,42 @@ func mainDialog() iup.Ihandle {
 		withIcon(button("Preferences", showSettings), "settings").SetAttribute("TIP", "Appearance, terminal, SSH, KeePass and variables"),
 	).SetAttributes("NMARGIN=8x6, NGAP=6, ALIGNMENT=ACENTER")
 
-	panes := iup.Split(tree, tabs).SetAttributes("ORIENTATION=VERTICAL, VALUE=220, MINMAX=100:500").SetHandle("split")
+	search := iup.Text().SetAttributes("EXPAND=HORIZONTAL").SetAttribute("CUEBANNER", "Search connections")
+	search.SetAttribute("TIP", "Shows only the connections whose name, group, host or user contains every word typed")
+	search.SetCallback("VALUECHANGED_CB", iup.ValueChangedFunc(func(iup.Ihandle) int {
+		treeFilter = strings.Fields(strings.ToLower(iup.GetAttribute(search, "VALUE")))
+		fillTree()
+
+		return iup.DEFAULT
+	}))
+	search.SetCallback("K_ANY", iup.KAnyFunc(func(_ iup.Ihandle, key int) int {
+		switch key {
+		case iup.K_ESC:
+			search.SetAttribute("VALUE", "")
+			treeFilter = nil
+			fillTree()
+
+			return iup.IGNORE
+		case iup.K_CR:
+			if tree.GetInt("COUNT") > 0 {
+				for id := 0; id < tree.GetInt("COUNT"); id++ {
+					if n := treeNode(id); n != nil && n.Kind == store.Connection {
+						connect(n)
+
+						break
+					}
+				}
+			}
+
+			return iup.IGNORE
+		}
+
+		return iup.CONTINUE
+	}))
+
+	side := iup.Vbox(search, tree).SetAttributes("NGAP=4, NMARGIN=0x0")
+
+	panes := iup.Split(side, tabs).SetAttributes("ORIENTATION=VERTICAL, VALUE=220, MINMAX=100:500").SetHandle("split")
 
 	status := iup.Label("").SetAttributes("EXPAND=HORIZONTAL, PADDING=8x4").SetHandle("status")
 

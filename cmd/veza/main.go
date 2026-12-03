@@ -62,6 +62,7 @@ func main() {
 	iup.SetGlobal("APPEARANCE", strings.ToUpper(settings.Appearance))
 
 	loadAppIcon()
+	loadRecent()
 
 	dlg := mainDialog()
 	initMainLoop(dlg)

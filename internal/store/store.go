@@ -95,6 +95,8 @@ type Node struct {
 	Forwards []Forward `json:"forwards,omitempty"`
 	// Expect answers prompts of the session, in order.
 	Expect []expect.Rule `json:"expect,omitempty"`
+	// Favourite puts the connection at the top of the lists of recent connections.
+	Favourite bool `json:"favourite,omitempty"`
 	// NoExpect stops the Expect rules of the groups and the common ones from applying here.
 	NoExpect bool `json:"no_expect,omitempty"`
 	// Before is a local command run before connecting, After one run when the session has ended.
