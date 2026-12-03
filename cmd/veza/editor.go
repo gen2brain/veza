@@ -189,6 +189,33 @@ func editNode(n, parent *store.Node) bool {
 	cluster.SetAttribute("CUEBANNER", inherited.Cluster)
 	cluster.SetAttribute("TIP", "Sessions with the same cluster name receive what is typed into any of them.")
 
+	or := func(value, fallback string) string {
+		if value != "" {
+			return value
+		}
+
+		return fallback
+	}
+
+	pairs := []string{}
+	for _, name := range schemeNames() {
+		pairs = append(pairs, name, name)
+	}
+
+	scheme := choice(n.Scheme, "Inherited ("+or(inherited.Scheme, or(settings.Scheme, schemeNames()[0]))+")", pairs...)
+	backspace := choice(n.Backspace, "Inherited ("+map[string]string{"del": "Delete", "bs": "Control+H"}[or(inherited.Backspace, settings.Backspace)]+")", "del", "Delete (0x7F)", "bs", "Control+H (0x08)")
+	backspace.list.SetAttribute("TIP", "Old devices often want Control+H; Ctrl+Backspace sends the other one.")
+
+	font := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.Font)
+	font.SetAttribute("CUEBANNER", or(inherited.Font, or(settings.Font, "Monospace")))
+
+	if inherited.FontSize == 0 {
+		inherited.FontSize = settings.FontSize
+	}
+
+	fontSize := number(n.FontSize, 0, 72)
+	fontSize.SetAttribute("TIP", fmt.Sprintf("0 takes the inherited size (%d)", inherited.FontSize))
+
 	domain := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.Domain)
 	domain.SetAttribute("CUEBANNER", inherited.Domain)
 	domain.SetAttribute("TIP", "The Windows domain of an RDP login; it can also be written in the user name as DOMAIN\\user.")
@@ -323,6 +350,7 @@ func editNode(n, parent *store.Node) bool {
 		).SetAttributes("GAP=10")},
 		{"Session", "What happens while it runs.", iup.Vbox(
 			frame("Session", "When it drops", reconnect.list, "Session log", logging.list, "Cluster", cluster),
+			frame("Terminal", "Colors", scheme.list, "Font", font, "Size", fontSize, "Backspace sends", backspace.list),
 			frame("Remote desktop", "Domain", domain, "Input", viewOnly.list),
 		).SetAttributes("GAP=10")},
 	}
@@ -498,6 +526,14 @@ func editNode(n, parent *store.Node) bool {
 		n.Domain = strings.TrimSpace(iup.GetAttribute(domain, "VALUE"))
 		n.ViewOnly = viewOnly.value()
 		n.Cluster = strings.TrimSpace(iup.GetAttribute(cluster, "VALUE"))
+		n.Scheme = scheme.value()
+		n.Backspace = backspace.value()
+		n.Font = strings.TrimSpace(iup.GetAttribute(font, "VALUE"))
+		n.FontSize = 0
+
+		if size := fontSize.GetInt("VALUE"); size >= 5 && size <= 72 {
+			n.FontSize = size
+		}
 		n.Macros, _ = store.ParseMacros(iup.GetAttribute(macros, "VALUE"))
 		n.NoExpect = iup.GetAttribute(noExpect, "VALUE") == "ON"
 		n.Script = ""

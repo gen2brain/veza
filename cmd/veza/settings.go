@@ -37,13 +37,34 @@ func logDir() string {
 	return filepath.Join(iup.GetGlobal("DATADIR"), appName, "logs")
 }
 
-func styleTerminal(term iup.Ihandle) {
-	family := settings.Font
+func styleTerminal(term iup.Ihandle, n *store.Node) {
+	family, size, scheme, backspace := settings.Font, settings.FontSize, settings.Scheme, settings.Backspace
+
+	if n != nil {
+		own := n.Resolve()
+
+		if own.Font != "" {
+			family = own.Font
+		}
+
+		if own.FontSize != 0 {
+			size = own.FontSize
+		}
+
+		if own.Scheme != "" {
+			scheme = own.Scheme
+		}
+
+		if own.Backspace != "" {
+			backspace = own.Backspace
+		}
+	}
+
 	if family == "" {
 		family = "Monospace"
 	}
 
-	term.SetAttribute("FONT", fmt.Sprintf("%s, %d", family, settings.FontSize))
+	term.SetAttribute("FONT", fmt.Sprintf("%s, %d", family, size))
 	if term.GetInt("SCROLLBACKLINES") != settings.Scrollback {
 		term.SetAttribute("SCROLLBACKLINES", settings.Scrollback)
 	}
@@ -51,11 +72,11 @@ func styleTerminal(term iup.Ihandle) {
 	term.SetAttribute("CURSORSTYLE", strings.ToUpper(settings.Cursor))
 	term.SetAttribute("CURSORBLINK", yesNo(settings.CursorBlink))
 	term.SetAttribute("AUTOCOPY", yesNo(settings.CopyOnSelect))
-	term.SetAttribute("BACKSPACEKEY", strings.ToUpper(settings.Backspace))
+	term.SetAttribute("BACKSPACEKEY", strings.ToUpper(backspace))
 	term.SetAttribute("SCROLLONOUTPUT", yesNo(settings.ScrollOnOutput))
 	term.SetAttribute("SCROLLONKEY", yesNo(settings.ScrollOnKey))
 	term.SetAttribute("DETECTLINKS", yesNo(settings.Links))
-	paint(term, settings.Scheme)
+	paint(term, scheme)
 }
 
 func yesNo(on bool) string {
@@ -412,7 +433,7 @@ func showSettings() {
 
 	for _, s := range sessions {
 		if iup.GetClassName(s.view) == "terminal" {
-			styleTerminal(s.view)
+			styleTerminal(s.view, s.node)
 		}
 	}
 }

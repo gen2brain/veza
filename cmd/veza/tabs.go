@@ -59,7 +59,7 @@ func connect(n *store.Node) {
 
 	switch s.Protocol {
 	case "shell":
-		openShell(n.Name, s.Host)
+		openShell(n.Name, s.Host, n)
 
 		return
 	case "ssh":
@@ -87,9 +87,9 @@ func connect(n *store.Node) {
 	iup.GetHandle("status").SetAttribute("TITLE", fmt.Sprintf("%s is not implemented yet", s.Protocol))
 }
 
-func openShell(title, command string) {
+func openShell(title, command string, n *store.Node) {
 	term := iup.Terminal().SetAttributes("EXPAND=YES")
-	styleTerminal(term)
+	styleTerminal(term, n)
 
 	if iup.GetAttribute(term, "AVAILABLE") != "YES" {
 		iup.Destroy(term)
@@ -98,7 +98,7 @@ func openShell(title, command string) {
 		return
 	}
 
-	s := &session{title: title, view: term, icon: "prompt"}
+	s := &session{title: title, view: term, icon: "prompt", node: n}
 	s.since.Store(time.Now().Unix())
 	s.facts = func() [][2]string {
 		rows := [][2]string{{"Kind", "Local shell"}}
@@ -151,6 +151,12 @@ func openShell(title, command string) {
 	}
 }
 
+func fill(view iup.Ihandle) {
+	if iup.GetClassName(view) == "terminal" {
+		view.SetAttributes("VISIBLECOLUMNS=20, VISIBLELINES=4")
+	}
+}
+
 func addSession(s *session) {
 	tabs := iup.GetHandle("tabs")
 	pos := len(sessions)
@@ -159,6 +165,7 @@ func addSession(s *session) {
 	iup.Append(tabs, s.view)
 
 	if iup.GetAttribute(tabs, "WID") != "" {
+		fill(s.view)
 		iup.Map(s.view)
 		iup.Refresh(iup.GetDialog(tabs))
 	}
@@ -431,7 +438,7 @@ func sessionEntries(s *session) []iup.Ihandle {
 		if s.node != nil {
 			connect(s.node)
 		} else {
-			openShell("Shell", "")
+			openShell("Shell", "", nil)
 		}
 	}), item("Details", func() { showDetails(s) }), item("Close", func() { closeSession(s) }))
 

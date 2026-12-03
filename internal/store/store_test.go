@@ -382,7 +382,7 @@ func TestMacros(t *testing.T) {
 	}
 
 	s := New(filepath.Join(t.TempDir(), "c.json"))
-	group := &Node{Kind: Group, Name: "g", Macros: []Macro{{Name: "a", Text: "outer"}, {Name: "b", Text: "kept"}}, Settings: Settings{Cluster: "lab"}}
+	group := &Node{Kind: Group, Name: "g", Macros: []Macro{{Name: "a", Text: "outer"}, {Name: "b", Text: "kept"}}, Settings: Settings{Cluster: "lab", Scheme: "Nord", Font: "Hack", FontSize: 14, Backspace: "bs"}}
 	leaf := &Node{Kind: Connection, Name: "c", Macros: []Macro{{Name: "c", Text: "own"}, {Name: "a", Text: "nearer"}}}
 
 	if err := s.Add(s.Root, group); err != nil {
@@ -400,5 +400,15 @@ func TestMacros(t *testing.T) {
 
 	if got := leaf.Resolve().Cluster; got != "lab" {
 		t.Errorf("cluster: %q", got)
+	}
+
+	if got := leaf.Resolve(); got.Scheme != "Nord" || got.Font != "Hack" || got.FontSize != 14 || got.Backspace != "bs" {
+		t.Errorf("terminal of the group: %+v", got)
+	}
+
+	leaf.Scheme, leaf.FontSize = "Tango", 9
+
+	if got := leaf.Resolve(); got.Scheme != "Tango" || got.Font != "Hack" || got.FontSize != 9 {
+		t.Errorf("terminal of the connection: %+v", got)
 	}
 }

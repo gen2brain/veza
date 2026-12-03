@@ -67,7 +67,7 @@ func trayMenu() {
 	entries = append(entries,
 		item("Local shell", func() {
 			showWindow()
-			openShell("Shell", "")
+			openShell("Shell", "", nil)
 		}),
 		iup.Separator(),
 		item("Quit", quit),

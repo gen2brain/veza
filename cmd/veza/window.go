@@ -54,7 +54,7 @@ func mainDialog() iup.Ihandle {
 		iup.Label("").SetAttribute("SEPARATOR", "VERTICAL"),
 		withIcon(button("Connect", func() { connect(selectedNode()) }), "connect").SetAttribute("TIP", "Open the selected connection in a new tab (a double click does the same)"),
 		withIcon(button("Recent", recentMenu), "recent").SetAttribute("TIP", "Favourites and the connections opened last"),
-		withIcon(button("Local shell", func() { openShell("Shell", "") }), "prompt").SetAttribute("TIP", "Open a shell on this computer in a new tab"),
+		withIcon(button("Local shell", func() { openShell("Shell", "", nil) }), "prompt").SetAttribute("TIP", "Open a shell on this computer in a new tab"),
 		iup.Label("").SetAttribute("SEPARATOR", "VERTICAL"),
 		quickConnect(),
 		iup.Fill(),

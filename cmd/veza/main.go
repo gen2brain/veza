@@ -90,10 +90,15 @@ func main() {
 	}))
 
 	if settings.StartShell || len(start) == 0 {
-		openShell("Shell", "")
+		openShell("Shell", "", nil)
 	}
 
 	iup.Show(dlg)
+
+	for _, s := range sessions {
+		fill(s.view)
+	}
+
 	fillTree()
 	addTray()
 	loadEngine()

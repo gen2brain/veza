@@ -264,7 +264,7 @@ func runOn(n *store.Node, name string) {
 	}
 
 	term := iup.Terminal().SetAttributes("EXPAND=YES")
-	styleTerminal(term)
+	styleTerminal(term, nil)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &session{title: strings.TrimSuffix(name, ".lua"), view: term, icon: "prompt", close: cancel}

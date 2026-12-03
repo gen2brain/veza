@@ -75,6 +75,11 @@ type Settings struct {
 	Device  string `json:"device,omitempty"`
 	Baud    int    `json:"baud,omitempty"`
 	Framing string `json:"framing,omitempty"`
+	// Scheme, Font, FontSize and Backspace replace the terminal preferences of the same names when set.
+	Scheme    string `json:"scheme,omitempty"`
+	Font      string `json:"font,omitempty"`
+	FontSize  int    `json:"font_size,omitempty"`
+	Backspace string `json:"backspace,omitempty"`
 }
 
 const (
@@ -446,6 +451,22 @@ func (n *Node) Inherit() Settings {
 
 		if out.Framing == "" {
 			out.Framing = p.Framing
+		}
+
+		if out.Scheme == "" {
+			out.Scheme = p.Scheme
+		}
+
+		if out.Font == "" {
+			out.Font = p.Font
+		}
+
+		if out.FontSize == 0 {
+			out.FontSize = p.FontSize
+		}
+
+		if out.Backspace == "" {
+			out.Backspace = p.Backspace
 		}
 	}
 
