@@ -22,6 +22,12 @@ func openTelnet(n *store.Node) {
 		return
 	}
 
+	if !keepassReady(n) {
+		return
+	}
+
+	settings.User = loginUser(n)
+
 	address := net.JoinHostPort(settings.Host, strconv.Itoa(settings.Port))
 
 	options, err := sessionOptions(n, settings.Host, settings.Port, settings.User)

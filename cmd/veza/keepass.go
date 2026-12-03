@@ -113,6 +113,53 @@ func keepassPassword(n *store.Node, ask asker) (string, error) {
 	return entry.Password, nil
 }
 
+func keepassReady(nodes ...*store.Node) bool {
+	for _, n := range nodes {
+		if n.Resolve().Password != store.KeePass {
+			continue
+		}
+
+		if _, err := keepassDB(askHere); err != nil {
+			if !errors.Is(err, context.Canceled) {
+				iup.MessageError(iup.GetHandle("dlg"), keepassError(err))
+			}
+
+			return false
+		}
+
+		break
+	}
+
+	return true
+}
+
+func keepassUser(s store.Settings) string {
+	if s.Password != store.KeePass || s.Entry == "" {
+		return ""
+	}
+
+	keepass.mu.Lock()
+	db := keepass.db
+	keepass.mu.Unlock()
+
+	if db == nil {
+		return ""
+	}
+
+	entry, _ := db.Entry(s.Entry)
+
+	return entry.User
+}
+
+func loginUser(n *store.Node) string {
+	s := n.Resolve()
+	if s.User != "" {
+		return s.User
+	}
+
+	return keepassUser(s)
+}
+
 func entryTitle(e kdbx.Entry) string {
 	title := strings.Join(e.Path, " / ")
 	if e.User != "" {

@@ -166,6 +166,10 @@ func openSSH(n *store.Node) {
 		return
 	}
 
+	if !keepassReady(hops...) {
+		return
+	}
+
 	target := resolveSSH(n)
 
 	options, err := sessionOptions(n, target.Host, target.Port, target.User)

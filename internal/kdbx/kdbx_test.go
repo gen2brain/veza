@@ -61,6 +61,15 @@ func TestCredentials(t *testing.T) {
 		t.Errorf("without the key file: %v", err)
 	}
 
+	db, err = Open("testdata/argon2.kdbx", "abcdefg12345678", "")
+	if err != nil || len(db.Find("sample entry2")) != 1 || db.Find("sample entry2")[0].User != "test" {
+		t.Fatalf("Argon2 and ChaCha20: %v", err)
+	}
+
+	if _, err := Open("testdata/argon2.kdbx", "abcdefg", ""); !errors.Is(err, ErrCredentials) {
+		t.Errorf("Argon2 with a wrong password: %v", err)
+	}
+
 	if _, err := Open("testdata/missing.kdbx", "x", ""); err == nil {
 		t.Error("a missing file opened")
 	}

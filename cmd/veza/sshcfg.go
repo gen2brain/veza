@@ -62,6 +62,11 @@ func resolveSSH(n *store.Node) endpoint {
 	raw := n.Inherit()
 	e := endpoint{Settings: raw.Defaults()}
 
+	if raw.User == "" {
+		raw.User = keepassUser(e.Settings)
+		e.User = raw.User
+	}
+
 	if sshFile == nil {
 		return finish(e, raw)
 	}

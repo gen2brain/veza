@@ -33,7 +33,11 @@ func openSerial(n *store.Node) {
 		return
 	}
 
-	options, err := sessionOptions(n, resolved.Device, 0, resolved.User)
+	if !keepassReady(n) {
+		return
+	}
+
+	options, err := sessionOptions(n, resolved.Device, 0, loginUser(n))
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
 			iup.MessageError(iup.GetHandle("dlg"), err.Error())
