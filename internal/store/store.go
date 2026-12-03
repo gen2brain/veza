@@ -77,6 +77,9 @@ type Node struct {
 
 	Settings
 
+	// Volatile nodes are shown but never saved, such as the hosts of ~/.ssh/config.
+	Volatile bool `json:"-"`
+
 	parent *Node
 }
 
@@ -165,10 +168,7 @@ func (s *Store) index(n *Node) error {
 
 // Save writes the store to its file.
 func (s *Store) Save() error {
-	nodes := s.Root.Children
-	if nodes == nil {
-		nodes = []*Node{}
-	}
+	nodes := lasting(s.Root.Children)
 
 	data, err := json.MarshalIndent(document{Version: version, Nodes: nodes}, "", "\t")
 	if err != nil {
@@ -313,8 +313,33 @@ func (s *Store) Move(n, parent *Node, pos int) error {
 	return nil
 }
 
-// Resolve returns the settings of the node with the inherited values filled in.
+func lasting(nodes []*Node) []*Node {
+	out := []*Node{}
+
+	for _, n := range nodes {
+		if n.Volatile {
+			continue
+		}
+
+		if len(n.Children) > 0 {
+			copied := *n
+			copied.Children = lasting(n.Children)
+			n = &copied
+		}
+
+		out = append(out, n)
+	}
+
+	return out
+}
+
+// Resolve returns the settings of the node with the inherited values and the defaults filled in.
 func (n *Node) Resolve() Settings {
+	return n.Inherit().Defaults()
+}
+
+// Inherit returns the settings of the node with the inherited values filled in and unset values left empty.
+func (n *Node) Inherit() Settings {
 	out := n.Settings
 
 	for p := n.parent; p != nil; p = p.parent {
@@ -371,6 +396,19 @@ func (n *Node) Resolve() Settings {
 		out.Log = Off
 	}
 
+	return out
+}
+
+// Defaults fills the values nothing has set.
+func (out Settings) Defaults() Settings {
+	if out.Protocol == "" {
+		out.Protocol = Protocols[0]
+	}
+
+	if out.Port == 0 {
+		out.Port = ports[out.Protocol]
+	}
+
 	if out.Agent == "" {
 		out.Agent = On
 	}
@@ -381,14 +419,6 @@ func (n *Node) Resolve() Settings {
 
 	if out.Jump == None {
 		out.Jump = ""
-	}
-
-	if out.Protocol == "" {
-		out.Protocol = Protocols[0]
-	}
-
-	if out.Port == 0 {
-		out.Port = ports[out.Protocol]
 	}
 
 	return out

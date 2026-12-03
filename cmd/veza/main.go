@@ -52,6 +52,8 @@ func main() {
 		log.Fatal(err)
 	}
 
+	loadSSHConfig()
+
 	settings, err = prefs.Load(settingsPath())
 	if err != nil {
 		log.Print(err)

@@ -107,6 +107,10 @@ func target() *store.Node {
 		return connections.Root
 	}
 
+	if n.Volatile {
+		return connections.Root
+	}
+
 	if n.Kind == store.Connection {
 		return n.Parent()
 	}
@@ -148,6 +152,16 @@ func treeMenu(tree iup.Ihandle, id int) int {
 
 	n := treeNode(id)
 	if n == nil {
+		return iup.DEFAULT
+	}
+
+	if n.Volatile {
+		if n.Kind == store.Connection {
+			menu := iup.Menu(item("Connect", func() { connect(n) }))
+			iup.Popup(menu, iup.MOUSEPOS, iup.MOUSEPOS)
+			iup.Destroy(menu)
+		}
+
 		return iup.DEFAULT
 	}
 
@@ -220,7 +234,7 @@ func count(n *store.Node) int {
 
 func treeRenamed(_ iup.Ihandle, id int, title string) int {
 	n := treeNode(id)
-	if n == nil || strings.TrimSpace(title) == "" {
+	if n == nil || n.Volatile || strings.TrimSpace(title) == "" {
 		return iup.IGNORE
 	}
 
@@ -233,7 +247,7 @@ func treeRenamed(_ iup.Ihandle, id int, title string) int {
 
 func treeDropped(_ iup.Ihandle, dragID, dropID, _, _ int) int {
 	n, onto := treeNode(dragID), treeNode(dropID)
-	if n == nil || onto == nil || n == onto {
+	if n == nil || onto == nil || n == onto || n.Volatile || onto.Volatile {
 		return iup.IGNORE
 	}
 

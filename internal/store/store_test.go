@@ -270,3 +270,37 @@ func TestForwards(t *testing.T) {
 		t.Errorf("forwards after reopening: %+v, %v", again.Find(n["web"].ID).Forwards, err)
 	}
 }
+
+func TestVolatile(t *testing.T) {
+	s, n := sample(t)
+
+	group := &Node{Kind: Group, Name: "from a file", Volatile: true}
+	s.Add(s.Root, group)
+	s.Add(group, &Node{ID: "v1", Kind: Connection, Name: "alias", Settings: Settings{Host: "alias"}})
+	s.Add(n["lab"], &Node{ID: "v2", Kind: Connection, Name: "temporary", Volatile: true})
+
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	again, err := Open(s.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if again.Find("v1") != nil || again.Find("v2") != nil || again.Find(group.ID) != nil {
+		t.Error("volatile nodes were saved")
+	}
+
+	if again.Find(n["web"].ID) == nil || len(again.Find(n["lab"].ID).Children) != 2 {
+		t.Errorf("lasting nodes were lost: %+v", again.Find(n["lab"].ID))
+	}
+
+	if s.Find("v2") == nil || len(n["lab"].Children) != 3 {
+		t.Error("saving changed the tree in memory")
+	}
+
+	if got := n["web"].Inherit(); got.Port != 0 || got.Protocol != "" || got.User != "admin" || got.Agent != "" {
+		t.Errorf("inherited values of web: %+v", got)
+	}
+}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/user"
 	"path/filepath"
 	"time"
 
@@ -52,16 +51,10 @@ func closeClients(clients []*sshconn.Client) error {
 	return err
 }
 
-func sshTarget(n *store.Node) (store.Settings, string) {
-	settings := n.Resolve()
+func sshTarget(n *store.Node) (endpoint, string) {
+	e := resolveSSH(n)
 
-	if settings.User == "" {
-		if u, err := user.Current(); err == nil {
-			settings.User = u.Username
-		}
-	}
-
-	return settings, fmt.Sprintf("%s@%s", settings.User, settings.Host)
+	return e, fmt.Sprintf("%s@%s", e.User, e.Host)
 }
 
 func sshConfig(n *store.Node, via *sshconn.Client) *sshconn.Config {
@@ -141,15 +134,7 @@ func sshConfig(n *store.Node, via *sshconn.Client) *sshconn.Config {
 		},
 	}
 
-	if settings.Key != "" {
-		cfg.Keys = []string{settings.Key}
-	} else {
-		for _, k := range defaultKeys {
-			if file := filepath.Join(home, ".ssh", k); exists(file) {
-				cfg.Keys = append(cfg.Keys, file)
-			}
-		}
-	}
+	cfg.Keys = settings.keys
 
 	return cfg
 }
@@ -161,7 +146,7 @@ func openSSH(n *store.Node) {
 		return
 	}
 
-	jumps, err := connections.Jumps(n)
+	hops, err := sshHops(n)
 	if err != nil {
 		iup.MessageError(iup.GetHandle("dlg"), err.Error())
 
@@ -178,7 +163,7 @@ func openSSH(n *store.Node) {
 	openStream(n.Name, options, func(ctx context.Context, t *streamTab) (stream, error) {
 		var clients []*sshconn.Client
 
-		for _, hop := range append(jumps, n) {
+		for _, hop := range hops {
 			settings, target := sshTarget(hop)
 			t.print(fmt.Sprintf("Connecting to %s, port %d...\r\n", target, settings.Port))
 
@@ -223,7 +208,7 @@ func openSSH(n *store.Node) {
 			}
 		}
 
-		return &sshStream{Shell: shell, clients: clients, forwards: startForwards(ctx, t, last, n.Forwards), stop: stop}, nil
+		return &sshStream{Shell: shell, clients: clients, forwards: startForwards(ctx, t, last, append(append([]store.Forward{}, n.Forwards...), resolveSSH(n).forwards...)), stop: stop}, nil
 	})
 }
 
