@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/gen2brain/iup-go/iup"
 
@@ -21,6 +23,9 @@ type session struct {
 	typeIn  func(data []byte)
 	actions []action
 	icon    string
+	node    *store.Node
+	since   atomic.Int64
+	facts   func() [][2]string
 	macros  []store.Macro
 	lookup  subst.Lookup
 }
@@ -81,6 +86,16 @@ func openShell(title, command string) {
 	}
 
 	s := &session{title: title, view: term, icon: "prompt"}
+	s.since.Store(time.Now().Unix())
+	s.facts = func() [][2]string {
+		rows := [][2]string{{"Kind", "Local shell"}}
+
+		if dir := iup.GetAttribute(term, "CURRENTDIR"); dir != "" {
+			rows = append(rows, [2]string{"Folder", dir})
+		}
+
+		return rows
+	}
 
 	term.SetCallback("TITLECHANGED_CB", iup.TerminalTitleChangedFunc(func(_ iup.Ihandle, text string) int {
 		if text != "" {
@@ -102,6 +117,8 @@ func openShell(title, command string) {
 		} else {
 			term.SetAttribute("EXEC", command)
 		}
+
+		paint(term, settings.Scheme)
 
 		if err := iup.GetAttribute(term, "PTYERROR"); err != "" {
 			term.SetAttribute("WRITE", "\033[31m"+err+"\033[0m\r\n")
@@ -133,6 +150,10 @@ func addSession(s *session) {
 	if iup.GetAttribute(tabs, "WID") != "" {
 		iup.Map(s.view)
 		iup.Refresh(iup.GetDialog(tabs))
+	}
+
+	if iup.GetClassName(s.view) == "terminal" && iup.GetAttribute(s.view, "WID") != "" {
+		paint(s.view, settings.Scheme)
 	}
 
 	iup.SetAttributeId(tabs, "TABTITLE", pos, tabTitle(s))
@@ -337,7 +358,7 @@ func tabMenu(_ iup.Ihandle, pos int) int {
 		entries = append(entries, iup.Separator())
 	}
 
-	entries = append(entries, item("Close", func() { closeSession(s) }))
+	entries = append(entries, item("Details", func() { showDetails(s) }), item("Close", func() { closeSession(s) }))
 
 	menu := iup.Menu(entries...)
 	iup.Popup(menu, iup.MOUSEPOS, iup.MOUSEPOS)

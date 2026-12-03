@@ -46,7 +46,7 @@ func mainDialog() iup.Ihandle {
 			menu := importMenu()
 			iup.Popup(menu, iup.MOUSEPOS, iup.MOUSEPOS)
 			iup.Destroy(menu)
-		}), "import").SetAttribute("TIP", "Bring in connections from PuTTY, Remmina or ~/.ssh/config"),
+		}), "import").SetAttribute("TIP", "Bring in connections from Ásbrú, PAC Manager, PuTTY, Remmina or ~/.ssh/config"),
 		iup.Label("").SetAttribute("SEPARATOR", "VERTICAL"),
 		withIcon(button("Connect", func() { connect(selectedNode()) }), "connect").SetAttribute("TIP", "Open the selected connection in a new tab (a double click does the same)"),
 		withIcon(button("Local shell", func() { openShell("Shell", "") }), "prompt").SetAttribute("TIP", "Open a shell on this computer in a new tab"),

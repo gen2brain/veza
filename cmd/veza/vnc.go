@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"net"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gen2brain/iup-go/iup"
 	"github.com/gen2brain/rfb"
@@ -69,6 +71,21 @@ func openVNC(n *store.Node) {
 	t := &vncTab{display: newDisplay(n.Name, "Connecting to "+address+"..."), cancel: cancel}
 	t.close = cancel
 	t.locked = resolved.ViewOnly == store.On
+	t.node = n
+	t.facts = func() [][2]string {
+		rows := [][2]string{{"Encryption", "none (VNC without TLS)"}}
+
+		t.input(func(c *rfb.Conn) {
+			w, h := c.Size()
+			rows = append(rows, [2]string{"Desktop", fmt.Sprintf("%s, %d x %d", c.Name(), w, h)})
+		})
+
+		if len(hops) > 0 {
+			rows = append(rows, [2]string{"Through", hops[len(hops)-1].Name})
+		}
+
+		return rows
+	}
 	t.actions = []action{{"View only on or off", func() { t.locked = !t.locked }}}
 	canvas := t.canvas
 
@@ -194,6 +211,9 @@ func (t *vncTab) run(ctx context.Context, n *store.Node, hops []*store.Node, add
 	t.link.Lock()
 	t.conn = c
 	t.link.Unlock()
+	t.since.Store(time.Now().Unix())
+
+	defer t.since.Store(0)
 
 	t.mu.Lock()
 	t.frame = c.Frame

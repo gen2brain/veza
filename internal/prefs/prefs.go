@@ -12,6 +12,9 @@ import (
 // Appearances the application can take.
 var Appearances = []string{"system", "light", "dark"}
 
+// Backspaces are the bytes the Backspace key can send.
+var Backspaces = []string{"del", "bs"}
+
 // Cursors a terminal can show.
 var Cursors = []string{"block", "bar", "underline"}
 
@@ -40,6 +43,15 @@ type Prefs struct {
 	CursorBlink bool `json:"cursor_blink"`
 	// CopyOnSelect copies selected terminal text to the clipboard.
 	CopyOnSelect bool `json:"copy_on_select"`
+	// Scheme names the colors of a terminal; empty takes the default ones.
+	Scheme string `json:"scheme"`
+	// Backspace is the byte the Backspace key sends: del or bs.
+	Backspace string `json:"backspace"`
+	// ScrollOnOutput and ScrollOnKey bring a terminal back to its last line when text arrives or a key is pressed.
+	ScrollOnOutput bool `json:"scroll_on_output"`
+	ScrollOnKey    bool `json:"scroll_on_key"`
+	// Links makes addresses in terminal text clickable.
+	Links bool `json:"links"`
 
 	// Keepalive is the number of seconds between SSH keepalive requests; 0 sends none.
 	Keepalive int `json:"keepalive"`
@@ -57,14 +69,18 @@ type Prefs struct {
 // Default returns the preferences of a new installation.
 func Default() Prefs {
 	return Prefs{
-		Appearance:   "system",
-		StartShell:   true,
-		ConfirmClose: true,
-		Tray:         true,
-		FontSize:     11,
-		Scrollback:   10000,
-		Cursor:       "block",
-		Keepalive:    30,
+		Appearance:     "system",
+		StartShell:     true,
+		ConfirmClose:   true,
+		Tray:           true,
+		FontSize:       11,
+		Scrollback:     10000,
+		Cursor:         "block",
+		Backspace:      "del",
+		ScrollOnOutput: true,
+		ScrollOnKey:    true,
+		Links:          true,
+		Keepalive:      30,
 	}
 }
 
@@ -88,6 +104,10 @@ func (p *Prefs) Normalize() {
 
 	if !member(Cursors, p.Cursor) {
 		p.Cursor = d.Cursor
+	}
+
+	if !member(Backspaces, p.Backspace) {
+		p.Backspace = d.Backspace
 	}
 
 	if p.FontSize < 5 || p.FontSize > 72 {

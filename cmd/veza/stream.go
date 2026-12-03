@@ -51,6 +51,8 @@ type streamTab struct {
 type streamOptions struct {
 	reconnect bool
 	logFile   string
+	node      *store.Node
+	facts     func() [][2]string
 	cluster   string
 	breaks    bool
 	macros    []store.Macro
@@ -73,6 +75,20 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 	t.room = sync.NewCond(&t.mu)
 	t.close = t.stop
 	t.cluster = options.cluster
+	t.node = options.node
+	t.facts = func() [][2]string {
+		var rows [][2]string
+
+		if options.facts != nil {
+			rows = options.facts()
+		}
+
+		if options.logFile != "" {
+			rows = append(rows, [2]string{"Session log", options.logFile})
+		}
+
+		return rows
+	}
 	t.macros = options.macros
 	t.lookup = options.lookup
 	t.typeIn = func(data []byte) {
@@ -254,7 +270,12 @@ func (t *streamTab) serve(ctx context.Context, s stream, rules []expect.Rule) {
 	var guard sync.Mutex
 
 	t.connected.Store(true)
-	defer t.connected.Store(false)
+	t.since.Store(time.Now().Unix())
+
+	defer func() {
+		t.connected.Store(false)
+		t.since.Store(0)
+	}()
 
 	for {
 		select {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/gen2brain/iup-go/iup"
@@ -181,6 +182,25 @@ func openSSH(n *store.Node) {
 		return
 	}
 
+	options.facts = func() [][2]string {
+		var rows [][2]string
+
+		if len(hops) > 1 {
+			names := make([]string, 0, len(hops)-1)
+			for _, hop := range hops[:len(hops)-1] {
+				names = append(names, hop.Name)
+			}
+
+			rows = append(rows, [2]string{"Through", strings.Join(names, ", then ")})
+		}
+
+		for _, f := range append(append([]store.Forward{}, n.Forwards...), target.forwards...) {
+			rows = append(rows, [2]string{"Forward", f.String()})
+		}
+
+		return rows
+	}
+
 	openStream(n.Name, options, func(ctx context.Context, t *streamTab) (stream, error) {
 		clients, err := dialHops(ctx, hops, t.print)
 		if err != nil {
@@ -315,7 +335,7 @@ func startForwards(ctx context.Context, t *streamTab, c *sshconn.Client, list []
 
 func sessionOptions(n *store.Node, host string, port int, userName string) (streamOptions, error) {
 	resolved := n.Resolve()
-	options := streamOptions{reconnect: resolved.Reconnect == store.On, cluster: resolved.Cluster, macros: n.AllMacros(),
+	options := streamOptions{reconnect: resolved.Reconnect == store.On, cluster: resolved.Cluster, macros: n.AllMacros(), node: n,
 		lookup: variables(n, host, port, userName)}
 
 	var err error

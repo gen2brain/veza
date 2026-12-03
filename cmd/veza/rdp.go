@@ -166,6 +166,21 @@ func openRDP(n *store.Node) {
 	canvas := t.canvas
 	t.close = t.stop
 	t.icon = "window"
+	t.node = n
+	t.facts = func() [][2]string {
+		var rows [][2]string
+
+		t.input(func(c *rdp.Client) {
+			w, h := c.DesktopSize()
+			rows = append(rows, [2]string{"Desktop", fmt.Sprintf("%d x %d", w, h)}, [2]string{"Certificate", spaced(c.ServerCertFingerprint())})
+		})
+
+		if len(hops) > 0 {
+			rows = append(rows, [2]string{"Through", hops[len(hops)-1].Name})
+		}
+
+		return rows
+	}
 	t.locked = resolved.ViewOnly == store.On
 	t.actions = []action{{"View only on or off", func() { t.locked = !t.locked }}, {"Send Ctrl+Alt+Del", func() {
 		t.control(func(c *rdp.Client) {
@@ -294,6 +309,9 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 	t.mu.Lock()
 	t.client = c
 	t.mu.Unlock()
+	t.since.Store(time.Now().Unix())
+
+	defer t.since.Store(0)
 
 	t.show()
 

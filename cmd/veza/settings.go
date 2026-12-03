@@ -50,6 +50,11 @@ func styleTerminal(term iup.Ihandle) {
 	term.SetAttribute("CURSORSTYLE", strings.ToUpper(settings.Cursor))
 	term.SetAttribute("CURSORBLINK", yesNo(settings.CursorBlink))
 	term.SetAttribute("AUTOCOPY", yesNo(settings.CopyOnSelect))
+	term.SetAttribute("BACKSPACEKEY", strings.ToUpper(settings.Backspace))
+	term.SetAttribute("SCROLLONOUTPUT", yesNo(settings.ScrollOnOutput))
+	term.SetAttribute("SCROLLONKEY", yesNo(settings.ScrollOnKey))
+	term.SetAttribute("DETECTLINKS", yesNo(settings.Links))
+	paint(term, settings.Scheme)
 }
 
 func yesNo(on bool) string {
@@ -173,6 +178,28 @@ func showSettings() {
 	blink := toggle(settings.CursorBlink)
 	autocopy := toggle(settings.CopyOnSelect)
 
+	colors := iup.List().SetAttributes("DROPDOWN=YES, VISIBLEITEMS=10")
+	colors.SetAttribute("VALUE", 1)
+
+	for i, name := range schemeNames() {
+		iup.SetAttributeId(colors, "", i+1, name)
+
+		if name == settings.Scheme {
+			colors.SetAttribute("VALUE", i+1)
+		}
+	}
+
+	backspace := iup.List().SetAttributes(`DROPDOWN=YES, 1="Delete (the usual)", 2="Control+H (old systems)"`)
+	backspace.SetAttribute("VALUE", 1)
+
+	if settings.Backspace == "bs" {
+		backspace.SetAttribute("VALUE", 2)
+	}
+
+	scrollOutput := toggle(settings.ScrollOnOutput)
+	scrollKey := toggle(settings.ScrollOnKey)
+	links := toggle(settings.Links)
+
 	keepalive := number(settings.Keepalive, 0, 3600)
 	logs := iup.Text().SetAttributes("VISIBLECOLUMNS=28").SetAttribute("VALUE", settings.LogDir).
 		SetAttribute("CUEBANNER", filepath.Join(iup.GetGlobal("DATADIR"), appName, "logs"))
@@ -218,6 +245,10 @@ func showSettings() {
 		font:         "A monospaced font family. Empty takes the one of the system.",
 		scrollback:   "How many lines a terminal keeps above the screen.",
 		autocopy:     "Selecting text in a terminal copies it to the clipboard at once.",
+		colors:       "The text, background and 16 base colors of every terminal.",
+		backspace:    "Most systems expect Delete (0x7F). Some old devices want Control+H (0x08); Ctrl+Backspace sends the other one.",
+		scrollOutput: "While you read the history, new text brings the view back to the last line.",
+		links:        "Addresses in the text are underlined; Ctrl and a click opens them.",
 		keepalive:    "Seconds between the small messages that keep an idle SSH connection open; 0 sends none.",
 		logs:         "Where session logs are written when a connection has its session log on.",
 		keepassKey:   "Only when the database is opened with a key file, alone or together with the password.",
@@ -231,9 +262,10 @@ func showSettings() {
 			frame("Notification area", "Show an icon", trayIcon, "Keep running when the window is closed", closeToTray),
 		).SetAttributes("GAP=10")},
 		{"Terminal", "Font, history and cursor of every terminal.", iup.Vbox(
-			frame("Text", "Font", font, "Size", fontSize, "History lines", scrollback),
+			frame("Text", "Font", font, "Size", fontSize, "Colors", colors),
 			frame("Cursor", "Shape", cursor, "Blink", blink),
-			frame("Selection", "Copy when selecting", autocopy),
+			frame("History", "Lines kept", scrollback, "Jump to the end on new text", scrollOutput, "Jump to the end on a key", scrollKey),
+			frame("Keys and mouse", "Backspace sends", backspace, "Copy when selecting", autocopy, "Clickable links", links),
 		).SetAttributes("GAP=10")},
 		{"SSH", "Defaults for SSH sessions.", iup.Vbox(
 			frame("Connection", "Keepalive seconds", keepalive),
@@ -281,6 +313,11 @@ func showSettings() {
 		next.Cursor = picked(cursor, prefs.Cursors)
 		next.CursorBlink = isOn(blink)
 		next.CopyOnSelect = isOn(autocopy)
+		next.Scheme = picked(colors, schemeNames())
+		next.Backspace = picked(backspace, prefs.Backspaces)
+		next.ScrollOnOutput = isOn(scrollOutput)
+		next.ScrollOnKey = isOn(scrollKey)
+		next.Links = isOn(links)
 		next.Keepalive, _ = strconv.Atoi(iup.GetAttribute(keepalive, "VALUE"))
 		next.LogDir = strings.TrimSpace(iup.GetAttribute(logs, "VALUE"))
 		next.KeePassFile = strings.TrimSpace(iup.GetAttribute(keepassFile, "VALUE"))

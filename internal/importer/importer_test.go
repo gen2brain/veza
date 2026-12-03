@@ -82,3 +82,155 @@ func TestRemmina(t *testing.T) {
 		t.Errorf("ssh: %+v", web.Settings)
 	}
 }
+
+func TestAsbru(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "asbru.yml", `---
+config version: 1
+defaults:
+  version: 6.4.0
+environments:
+  __PAC__ROOT__:
+    children:
+      1e0d0a3c-aaaa: 1
+      2f7c4b9e-bbbb: 1
+      5a5a5a5a-ffff: 1
+  __PAC_SHELL__:
+    _is_group: 0
+    method: SSH
+    name: PACShell
+  1e0d0a3c-aaaa:
+    _is_group: 1
+    _protected: 0
+    children:
+      3b3b3b3b-cccc: 1
+      4d4d4d4d-dddd: 1
+      6c6c6c6c-eeee: 1
+    description: Connection group 'Lab'
+    name: Lab
+    parent: __PAC__ROOT__
+  3b3b3b3b-cccc:
+    _is_group: 0
+    auth type: publickey
+    expect:
+      - active: 1
+        expect: 'assword:\s*$'
+        hidden: 1
+        send: <PASS>
+      - active: 0
+        expect: never
+        send: nothing
+      - active: 1
+        expect: '[#>] $'
+        send: terminal length 0
+    ip: 10.0.0.2
+    local after: []
+    local before:
+      - ask: 0
+        command: logger connecting to <NAME>
+        default: 1
+      - ask: 0
+        command: date
+        default: 1
+    macros:
+      - confirm: 0
+        intro: 1
+        txt: show running-config
+      - confirm: 0
+        intro: 0
+        txt: q
+    method: SSH
+    name: core switch
+    parent: 1e0d0a3c-aaaa
+    pass: 53616c7465645f5f
+    port: 2222
+    public key: /home/a/.ssh/id_lab
+    title: core switch
+    user: admin
+  4d4d4d4d-dddd:
+    _is_group: 0
+    auth type: userpass
+    ip: win.lab
+    method: RDP (xfreerdp)
+    name: Windows
+    parent: 1e0d0a3c-aaaa
+    port: 3389
+    user: milan
+  6c6c6c6c-eeee:
+    _is_group: 0
+    ip: files.lab
+    method: SFTP
+    name: files
+    parent: 1e0d0a3c-aaaa
+  2f7c4b9e-bbbb:
+    _is_group: 0
+    auth type: manual
+    ip: 10.0.0.9
+    method: Telnet
+    name: old router
+    parent: __PAC__ROOT__
+    port: 23
+    public key: /not/used
+    user: ''
+  5a5a5a5a-ffff:
+    _is_group: 0
+    ip: /dev/ttyUSB0
+    method: Serial (cu)
+    name: console
+    parent: __PAC__ROOT__
+`)
+
+	got, err := Asbru(filepath.Join(dir, "asbru.yml"))
+	if err != nil || len(got) != 3 {
+		t.Fatalf("top level: %+v, %v", got, err)
+	}
+
+	lab, console, router := got[0], got[1], got[2]
+
+	if lab.Kind != store.Group || lab.Name != "Lab" || len(lab.Children) != 2 {
+		t.Fatalf("group: %+v", lab)
+	}
+
+	sw, win := lab.Children[0], lab.Children[1]
+
+	if sw.Name != "core switch" || sw.Protocol != "ssh" || sw.Host != "10.0.0.2" || sw.Port != 2222 || sw.User != "admin" ||
+		sw.Key != "/home/a/.ssh/id_lab" || sw.Password != "" {
+		t.Errorf("ssh: %+v", sw.Settings)
+	}
+
+	if len(sw.Expect) != 2 || sw.Expect[0].Send != "<PASS>" || sw.Expect[1].Pattern != "[#>] $" {
+		t.Errorf("expect: %+v", sw.Expect)
+	}
+
+	if sw.Before != "logger connecting to <NAME> && date" || sw.After != "" {
+		t.Errorf("local commands: %q %q", sw.Before, sw.After)
+	}
+
+	if len(sw.Macros) != 2 || sw.Macros[0].Text != "show running-config" || sw.Macros[0].NoEnter || !sw.Macros[1].NoEnter {
+		t.Errorf("macros: %+v", sw.Macros)
+	}
+
+	if win.Protocol != "rdp" || win.Host != "win.lab" || win.Port != 0 || win.User != "milan" {
+		t.Errorf("rdp: %+v", win.Settings)
+	}
+
+	if console.Protocol != "serial" || console.Device != "/dev/ttyUSB0" {
+		t.Errorf("serial: %+v", console.Settings)
+	}
+
+	if router.Protocol != "telnet" || router.Port != 0 || router.Key != "" || router.User != "" {
+		t.Errorf("telnet: %+v", router.Settings)
+	}
+
+	write(t, dir, "other.yml", "defaults: {}\n")
+
+	if _, err := Asbru(filepath.Join(dir, "other.yml")); err == nil {
+		t.Error("a file without connections was accepted")
+	}
+
+	write(t, dir, "bad.yml", "environments: [\n")
+
+	if _, err := Asbru(filepath.Join(dir, "bad.yml")); err == nil {
+		t.Error("damaged YAML was accepted")
+	}
+}

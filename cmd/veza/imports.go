@@ -65,6 +65,20 @@ func importMenu() iup.Ihandle {
 	remmina := filepath.Join(home, ".local", "share", "remmina")
 
 	return iup.Menu(
+		item("Ásbrú or PAC Manager", func() {
+			file := filepath.Join(home, ".config", "asbru", "asbru.yml")
+			if _, err := os.Stat(file); err != nil {
+				file = filepath.Join(home, ".config", "pac", "pac.yml")
+			}
+
+			if _, err := os.Stat(file); err != nil {
+				if file = chooseFile("Ásbrú or PAC configuration (asbru.yml, pac.yml)", filepath.Join(home, ".config")); file == "" {
+					return
+				}
+			}
+
+			importInto("Ásbrú", file, func() ([]*store.Node, error) { return importer.Asbru(file) })
+		}),
 		item("PuTTY sessions", func() {
 			importInto("PuTTY", putty, func() ([]*store.Node, error) { return importer.PuTTY(putty) })
 		}),
