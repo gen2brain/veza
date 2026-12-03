@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
@@ -180,7 +182,7 @@ func (s *server) serve(conn net.Conn) {
 			return
 		}
 
-		go s.session(channel, requests)
+		go s.session(sc, channel, requests)
 	}
 }
 
@@ -289,7 +291,7 @@ func (s *server) forward(ch ssh.NewChannel) {
 	io.Copy(channel, out)
 }
 
-func (s *server) session(channel ssh.Channel, requests <-chan *ssh.Request) {
+func (s *server) session(sc *ssh.ServerConn, channel ssh.Channel, requests <-chan *ssh.Request) {
 	defer channel.Close()
 
 	for r := range requests {
@@ -305,6 +307,25 @@ func (s *server) session(channel ssh.Channel, requests <-chan *ssh.Request) {
 			s.mu.Unlock()
 
 			r.Reply(true, nil)
+		case "auth-agent-req@openssh.com":
+			r.Reply(true, nil)
+
+			go func() {
+				back, backRequests, err := sc.OpenChannel("auth-agent@openssh.com", nil)
+				if err != nil {
+					return
+				}
+
+				defer back.Close()
+
+				go ssh.DiscardRequests(backRequests)
+
+				keys, _ := agent.NewClient(back).List()
+
+				s.mu.Lock()
+				s.started = append(s.started, fmt.Sprintf("agent with %d keys", len(keys)))
+				s.mu.Unlock()
+			}()
 		case "window-change":
 			fmt.Fprintf(channel, "size %dx%d\r\n", binary.BigEndian.Uint32(r.Payload), binary.BigEndian.Uint32(r.Payload[4:]))
 		case "shell":
@@ -922,5 +943,86 @@ func TestForwarding(t *testing.T) {
 
 	if _, err := c.Local(ctx, local.Addr().String(), target); err != nil {
 		t.Errorf("the port is not free again: %v", err)
+	}
+}
+
+func TestAgentForwarding(t *testing.T) {
+	dir, err := os.MkdirTemp("", "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { os.RemoveAll(dir) })
+
+	sock := filepath.Join(dir, "s")
+
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Skip(err)
+	}
+
+	t.Cleanup(func() { l.Close() })
+
+	keyring := agent.NewKeyring()
+	_, private := newKey(t)
+
+	if err := keyring.Add(agent.AddedKey{PrivateKey: private}); err != nil {
+		t.Fatal(err)
+	}
+
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+
+			go agent.ServeAgent(keyring, conn)
+		}
+	}()
+
+	t.Setenv("SSH_AUTH_SOCK", sock)
+
+	s := startServer(t, nil)
+	cfg, _, _ := s.config2(t)
+	cfg.Password = func() (string, error) { return "secret", nil }
+
+	seen := func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+
+		return slices.Contains(s.started, "agent with 1 keys")
+	}
+
+	plain := dial(t, cfg)
+	if shell, err := plain.Shell("xterm", 80, 24); err != nil {
+		t.Fatal(err)
+	} else {
+		shell.Close()
+	}
+
+	time.Sleep(100 * time.Millisecond)
+
+	if seen() {
+		t.Fatal("the agent was forwarded without being asked for")
+	}
+
+	cfg.ForwardAgent = true
+
+	c := dial(t, cfg)
+
+	shell, err := c.Shell("xterm", 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer shell.Close()
+
+	for deadline := time.Now().Add(5 * time.Second); !seen(); {
+		if time.Now().After(deadline) {
+			t.Fatal("the server did not reach the agent")
+		}
+
+		time.Sleep(20 * time.Millisecond)
 	}
 }

@@ -48,6 +48,8 @@ type Settings struct {
 	Key string `json:"key,omitempty"`
 	// Agent is "on" or "off".
 	Agent string `json:"agent,omitempty"`
+	// ForwardAgent is "on" to let the remote host use the local SSH agent, or "off".
+	ForwardAgent string `json:"forward_agent,omitempty"`
 	// Password is "keyring" when the password is kept in the keyring under the identifier of this node, "keepass"
 	// when it is read from the entry Entry of the KeePass database, or "ask".
 	Password string `json:"password,omitempty"`
@@ -393,6 +395,10 @@ func (n *Node) Inherit() Settings {
 			out.Agent = p.Agent
 		}
 
+		if out.ForwardAgent == "" {
+			out.ForwardAgent = p.ForwardAgent
+		}
+
 		if out.Password == "" {
 			out.Password = p.Password
 			out.Entry = p.Entry
@@ -449,6 +455,10 @@ func (n *Node) Inherit() Settings {
 
 	if out.ViewOnly == "" {
 		out.ViewOnly = Off
+	}
+
+	if out.ForwardAgent == "" {
+		out.ForwardAgent = Off
 	}
 
 	return out

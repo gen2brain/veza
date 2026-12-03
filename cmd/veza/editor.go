@@ -82,6 +82,8 @@ func editNode(n, parent *store.Node) bool {
 
 	agent := choice(n.Agent, "Inherited ("+inherited.Agent+")", store.On, "Use the agent", store.Off, "Do not use the agent")
 
+	forwardAgent := choice(n.ForwardAgent, "Inherited ("+inherited.ForwardAgent+")", store.On, "Forward the agent", store.Off, "Do not forward")
+
 	how := inherited.Password
 	if how == store.Keyring {
 		how = "keyring"
@@ -237,23 +239,24 @@ func editNode(n, parent *store.Node) bool {
 	}
 
 	for field, text := range map[iup.Ihandle]string{
-		host:           "A name or an address. For SSH it can be a Host of ~/.ssh/config, whose options then apply.",
-		port:           "Empty takes the usual port of the protocol, or the one the group sets.",
-		user:           "Empty takes the group's user, the KeePass entry's, ~/.ssh/config's, or your own name.",
-		key:            "A private key file tried before the agent and the password. Empty tries the usual keys in ~/.ssh.",
-		agent.list:     "Whether keys offered by the SSH agent (ssh-agent, a keyring, KeePassXC) are tried.",
-		mode.list:      "Where the password comes from when the server asks for one.",
-		password:       "Typed here, it is stored in the system keyring, never in the connections file.",
-		jump:           "Another SSH connection to go through first, like ssh -J. Its own jump host is followed too.",
-		legacy.list:    "Old switches and routers need key exchanges and ciphers that are otherwise refused.",
-		reconnect.list: "When the connection is lost: try again with growing pauses, or wait until Enter is pressed.",
-		logging.list:   "Writes everything the session prints to a text file in the logs folder of the preferences.",
-		device:         "The serial device, for example /dev/ttyUSB0 or COM3.",
-		baud:           "Bits per second. Empty takes 9600 or the group's speed.",
-		framing.list:   "Data bits, parity and stop bits, for example 8N1.",
-		viewOnly.list:  "View only shows a remote desktop without sending the keyboard or the mouse.",
-		before:         "A command run on this computer before connecting. If it fails, the connection is not opened.",
-		after:          "A command run on this computer when the session has ended.",
+		host:              "A name or an address. For SSH it can be a Host of ~/.ssh/config, whose options then apply.",
+		port:              "Empty takes the usual port of the protocol, or the one the group sets.",
+		user:              "Empty takes the group's user, the KeePass entry's, ~/.ssh/config's, or your own name.",
+		key:               "A private key file tried before the agent and the password. Empty tries the usual keys in ~/.ssh.",
+		forwardAgent.list: "Lets programs on the remote host use your local SSH agent, like ssh -A. Only for hosts you trust.",
+		agent.list:        "Whether keys offered by the SSH agent (ssh-agent, a keyring, KeePassXC) are tried.",
+		mode.list:         "Where the password comes from when the server asks for one.",
+		password:          "Typed here, it is stored in the system keyring, never in the connections file.",
+		jump:              "Another SSH connection to go through first, like ssh -J. Its own jump host is followed too.",
+		legacy.list:       "Old switches and routers need key exchanges and ciphers that are otherwise refused.",
+		reconnect.list:    "When the connection is lost: try again with growing pauses, or wait until Enter is pressed.",
+		logging.list:      "Writes everything the session prints to a text file in the logs folder of the preferences.",
+		device:            "The serial device, for example /dev/ttyUSB0 or COM3.",
+		baud:              "Bits per second. Empty takes 9600 or the group's speed.",
+		framing.list:      "Data bits, parity and stop bits, for example 8N1.",
+		viewOnly.list:     "View only shows a remote desktop without sending the keyboard or the mouse.",
+		before:            "A command run on this computer before connecting. If it fails, the connection is not opened.",
+		after:             "A command run on this computer when the session has ended.",
 	} {
 		field.SetAttribute("TIP", text)
 	}
@@ -309,7 +312,7 @@ func editNode(n, parent *store.Node) bool {
 			target,
 		).SetAttributes("GAP=10")},
 		{"Login", "Keys, passwords and the way to the host.", iup.Vbox(
-			frame("Keys", "Private key", iup.Hbox(key, browse).SetAttributes("NGAP=4, ALIGNMENT=ACENTER"), "Agent", agent.list),
+			frame("Keys", "Private key", iup.Hbox(key, browse).SetAttributes("NGAP=4, ALIGNMENT=ACENTER"), "Agent", agent.list, "Agent forwarding", forwardAgent.list),
 			frame("Password", "Password", mode.list, "", password,
 				"KeePass entry", iup.Hbox(entryName, pick).SetAttributes("NGAP=4, ALIGNMENT=ACENTER")),
 			frame("Route", "Jump host", jump, "Old devices", legacy.list),
@@ -452,6 +455,7 @@ func editNode(n, parent *store.Node) bool {
 		n.User = strings.TrimSpace(iup.GetAttribute(user, "VALUE"))
 		n.Key = strings.TrimSpace(iup.GetAttribute(key, "VALUE"))
 		n.Agent = agent.value()
+		n.ForwardAgent = forwardAgent.value()
 		n.Legacy = legacy.value()
 		n.Reconnect = reconnect.value()
 		n.Log = logging.value()

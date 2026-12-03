@@ -25,6 +25,8 @@ type Config struct {
 	Port int
 	User string
 
+	// ForwardAgent lets programs on the remote host use the local SSH agent through the connection.
+	ForwardAgent bool
 	// Agent uses the keys of the running SSH agent.
 	Agent bool
 	// Keys are private key files.
@@ -63,7 +65,8 @@ func Unreachable(err error) bool {
 type Client struct {
 	*ssh.Client
 
-	agent net.Conn
+	agent   net.Conn
+	forward bool
 }
 
 func (c *Config) address() string {
@@ -239,6 +242,16 @@ func Dial(ctx context.Context, cfg *Config) (*Client, error) {
 
 	client.Client = ssh.NewClient(c, chans, reqs)
 
+	if sock := os.Getenv("SSH_AUTH_SOCK"); cfg.ForwardAgent && sock != "" {
+		if err := agent.ForwardToRemote(client.Client, sock); err != nil {
+			client.Close()
+
+			return nil, fmt.Errorf("sshconn: agent forwarding: %w", err)
+		}
+
+		client.forward = true
+	}
+
 	return client, nil
 }
 
@@ -267,6 +280,14 @@ func (c *Client) Shell(term string, cols, rows int) (*Shell, error) {
 	session, err := c.NewSession()
 	if err != nil {
 		return nil, err
+	}
+
+	if c.forward {
+		if err := agent.RequestAgentForwarding(session); err != nil {
+			session.Close()
+
+			return nil, fmt.Errorf("sshconn: agent forwarding: %w", err)
+		}
 	}
 
 	modes := ssh.TerminalModes{ssh.ECHO: 1, ssh.TTY_OP_ISPEED: 38400, ssh.TTY_OP_OSPEED: 38400}
