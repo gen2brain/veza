@@ -82,6 +82,8 @@ type Settings struct {
 	Backspace string `json:"backspace,omitempty"`
 	// TabTitle is the template of the tab title; empty takes the preference.
 	TabTitle string `json:"tab_title,omitempty"`
+	// Sound is "off" to keep the sound of a remote desktop on the remote side, or "on".
+	Sound string `json:"sound,omitempty"`
 }
 
 const (
@@ -474,6 +476,10 @@ func (n *Node) Inherit() Settings {
 		if out.TabTitle == "" {
 			out.TabTitle = p.TabTitle
 		}
+
+		if out.Sound == "" {
+			out.Sound = p.Sound
+		}
 	}
 
 	if out.Legacy == "" {
@@ -490,6 +496,10 @@ func (n *Node) Inherit() Settings {
 
 	if out.ViewOnly == "" {
 		out.ViewOnly = Off
+	}
+
+	if out.Sound == "" {
+		out.Sound = On
 	}
 
 	if out.ForwardAgent == "" {

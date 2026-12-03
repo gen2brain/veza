@@ -317,6 +317,15 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 	}
 	c.OnClipboard = t.copyOut
 
+	if n.Resolve().Sound != store.Off {
+		sound := newPlayer(func(err error) {
+			onMain(func() { iup.GetHandle("status").SetAttribute("TITLE", t.title+": no sound: "+err.Error()) })
+		})
+		defer sound.close()
+
+		c.OnAudio = sound.play
+	}
+
 	if err := c.Connect(); err != nil {
 		if !unreachable(err) {
 			t.prove(false)

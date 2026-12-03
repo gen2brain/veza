@@ -237,6 +237,13 @@ func editNode(n, parent *store.Node) bool {
 
 	viewOnly := choice(n.ViewOnly, "Inherited ("+watching+")", store.Off, "Keyboard and mouse", store.On, "View only")
 
+	hearing := "here"
+	if inherited.Sound == store.Off {
+		hearing = "remote"
+	}
+
+	sound := choice(n.Sound, "Inherited ("+hearing+")", store.On, "Play here", store.Off, "Leave on the remote computer")
+
 	macros := iup.Text().SetAttributes("MULTILINE=YES, VISIBLECOLUMNS=36, VISIBLELINES=6, EXPAND=YES, FONTFACE=Monospace")
 	macros.SetAttribute("VALUE", store.FormatMacros(n.Macros))
 
@@ -361,7 +368,7 @@ func editNode(n, parent *store.Node) bool {
 		{"Session", "What happens while it runs.", iup.Vbox(
 			frame("Session", "When it drops", reconnect.list, "Session log", logging.list, "Cluster", cluster),
 			frame("Terminal", "Colors", scheme.list, "Font", font, "Size", fontSize, "Backspace sends", backspace.list),
-			frame("Remote desktop", "Domain", domain, "Input", viewOnly.list),
+			frame("Remote desktop", "Domain", domain, "Input", viewOnly.list, "Sound", sound.list),
 		).SetAttributes("GAP=10")},
 	}
 
@@ -536,6 +543,7 @@ func editNode(n, parent *store.Node) bool {
 		n.Framing = framing.value()
 		n.Domain = strings.TrimSpace(iup.GetAttribute(domain, "VALUE"))
 		n.ViewOnly = viewOnly.value()
+		n.Sound = sound.value()
 		n.Cluster = strings.TrimSpace(iup.GetAttribute(cluster, "VALUE"))
 		n.Scheme = scheme.value()
 		n.Backspace = backspace.value()

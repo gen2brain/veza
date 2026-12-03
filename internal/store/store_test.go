@@ -40,10 +40,10 @@ func TestResolve(t *testing.T) {
 	_, n := sample(t)
 
 	for name, want := range map[string]Settings{
-		"web":    {Protocol: "ssh", Host: "web.example", Port: 22, User: "admin", Agent: On, Password: Ask, Legacy: Off, Reconnect: Off, Log: Off, ViewOnly: Off, ForwardAgent: Off, ForwardX11: Off},
-		"switch": {Protocol: "telnet", Host: "10.0.0.2", Port: 2323, User: "admin", Agent: On, Password: Ask, Legacy: Off, Reconnect: Off, Log: Off, ViewOnly: Off, ForwardAgent: Off, ForwardX11: Off},
-		"win":    {Protocol: "rdp", Host: "win.example", Port: 3389, User: "milan", Agent: On, Password: Ask, Legacy: Off, Reconnect: Off, Log: Off, ViewOnly: Off, ForwardAgent: Off, ForwardX11: Off},
-		"old":    {Protocol: "telnet", Port: 2323, User: "admin", Agent: On, Password: Ask, Legacy: Off, Reconnect: Off, Log: Off, ViewOnly: Off, ForwardAgent: Off, ForwardX11: Off},
+		"web":    {Protocol: "ssh", Host: "web.example", Port: 22, User: "admin", Agent: On, Password: Ask, Legacy: Off, Reconnect: Off, Log: Off, ViewOnly: Off, ForwardAgent: Off, ForwardX11: Off, Sound: On},
+		"switch": {Protocol: "telnet", Host: "10.0.0.2", Port: 2323, User: "admin", Agent: On, Password: Ask, Legacy: Off, Reconnect: Off, Log: Off, ViewOnly: Off, ForwardAgent: Off, ForwardX11: Off, Sound: On},
+		"win":    {Protocol: "rdp", Host: "win.example", Port: 3389, User: "milan", Agent: On, Password: Ask, Legacy: Off, Reconnect: Off, Log: Off, ViewOnly: Off, ForwardAgent: Off, ForwardX11: Off, Sound: On},
+		"old":    {Protocol: "telnet", Port: 2323, User: "admin", Agent: On, Password: Ask, Legacy: Off, Reconnect: Off, Log: Off, ViewOnly: Off, ForwardAgent: Off, ForwardX11: Off, Sound: On},
 	} {
 		if got := n[name].Resolve(); got != want {
 			t.Errorf("%s: %+v, want %+v", name, got, want)
@@ -382,7 +382,7 @@ func TestMacros(t *testing.T) {
 	}
 
 	s := New(filepath.Join(t.TempDir(), "c.json"))
-	group := &Node{Kind: Group, Name: "g", Macros: []Macro{{Name: "a", Text: "outer"}, {Name: "b", Text: "kept"}}, Settings: Settings{Cluster: "lab", Scheme: "Nord", Font: "Hack", FontSize: 14, Backspace: "bs", TabTitle: "<NAME>"}}
+	group := &Node{Kind: Group, Name: "g", Macros: []Macro{{Name: "a", Text: "outer"}, {Name: "b", Text: "kept"}}, Settings: Settings{Cluster: "lab", Scheme: "Nord", Font: "Hack", FontSize: 14, Backspace: "bs", TabTitle: "<NAME>", Sound: "off"}}
 	leaf := &Node{Kind: Connection, Name: "c", Macros: []Macro{{Name: "c", Text: "own"}, {Name: "a", Text: "nearer"}}}
 
 	if err := s.Add(s.Root, group); err != nil {
@@ -402,7 +402,7 @@ func TestMacros(t *testing.T) {
 		t.Errorf("cluster: %q", got)
 	}
 
-	if got := leaf.Resolve(); got.Scheme != "Nord" || got.Font != "Hack" || got.FontSize != 14 || got.Backspace != "bs" || got.TabTitle != "<NAME>" {
+	if got := leaf.Resolve(); got.Scheme != "Nord" || got.Font != "Hack" || got.FontSize != 14 || got.Backspace != "bs" || got.TabTitle != "<NAME>" || got.Sound != "off" {
 		t.Errorf("terminal of the group: %+v", got)
 	}
 

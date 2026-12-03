@@ -3,13 +3,18 @@ module github.com/gen2brain/veza
 go 1.26.0
 
 require (
+	github.com/gen2brain/alsa v0.6.0
+	github.com/gen2brain/coreaudio v0.1.0
 	github.com/gen2brain/folio v0.3.2
 	github.com/gen2brain/iup-go/iup v0.41.1
 	github.com/gen2brain/jpegn v0.7.2
+	github.com/gen2brain/oss v0.3.0
 	github.com/gen2brain/pngn v0.1.3
+	github.com/gen2brain/pulse v0.1.0
 	github.com/gen2brain/rdp v0.0.0
 	github.com/gen2brain/rfb v0.1.0
 	github.com/gen2brain/secret v0.1.0
+	github.com/gen2brain/wasapi v0.1.1
 	github.com/pkg/sftp v1.13.13
 	github.com/tobischo/gokeepasslib/v3 v3.7.1
 	github.com/yuin/gopher-lua v1.1.2
