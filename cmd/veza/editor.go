@@ -332,6 +332,13 @@ func editNode(n, parent *store.Node) bool {
 		"Variables: <IP> <PORT> <USER> <PASS> <NAME> <GV:x> <ENV:x> <CMD:x> <ASK:x>"
 	if len(inheritedRules) > 0 {
 		rulesHint += fmt.Sprintf("\nLeft empty, the %d rules of the group apply.", len(inheritedRules))
+	} else if common, _ := store.ParseExpect(settings.Expect); len(common) > 0 {
+		rulesHint += fmt.Sprintf("\nLeft empty, the %d common rules of the preferences apply.", len(common))
+	}
+
+	noExpect := iup.Toggle("Use no rules here, not the group's and not the common ones")
+	if n.NoExpect {
+		noExpect.SetAttribute("VALUE", "ON")
 	}
 
 	if !group {
@@ -342,9 +349,10 @@ func editNode(n, parent *store.Node) bool {
 	}
 
 	pages = append(pages, page{"Automation", "Typed answers and local commands.", iup.Vbox(
-		iup.Label("Expect"),
+		iup.Hbox(iup.Label("Expect"), iup.Fill(), templateButton(rules)).SetAttributes("ALIGNMENT=ACENTER"),
 		rules,
 		hint(rulesHint),
+		noExpect,
 		frame("Local commands", "Run before", before, "Run after", after),
 	).SetAttributes("GAP=8")})
 
@@ -462,6 +470,7 @@ func editNode(n, parent *store.Node) bool {
 		n.ViewOnly = viewOnly.value()
 		n.Cluster = strings.TrimSpace(iup.GetAttribute(cluster, "VALUE"))
 		n.Macros, _ = store.ParseMacros(iup.GetAttribute(macros, "VALUE"))
+		n.NoExpect = iup.GetAttribute(noExpect, "VALUE") == "ON"
 		n.Expect, _ = store.ParseExpect(iup.GetAttribute(rules, "VALUE"))
 		n.Before = strings.TrimSpace(iup.GetAttribute(before, "VALUE"))
 		n.After = strings.TrimSpace(iup.GetAttribute(after, "VALUE"))

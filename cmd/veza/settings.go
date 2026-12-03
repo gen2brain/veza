@@ -11,6 +11,7 @@ import (
 	"github.com/gen2brain/iup-go/iup"
 
 	"github.com/gen2brain/veza/internal/prefs"
+	"github.com/gen2brain/veza/internal/store"
 )
 
 var (
@@ -235,6 +236,12 @@ func showSettings() {
 		defined.WriteString(k + " = " + settings.Variables[k] + "\n")
 	}
 
+	commonRules := iup.Text().SetAttributes("MULTILINE=YES, VISIBLECOLUMNS=36, VISIBLELINES=5, EXPAND=YES, FONTFACE=Monospace")
+	commonRules.SetAttribute("VALUE", settings.Expect)
+
+	commonMacros := iup.Text().SetAttributes("MULTILINE=YES, VISIBLECOLUMNS=36, VISIBLELINES=5, EXPAND=YES, FONTFACE=Monospace")
+	commonMacros.SetAttribute("VALUE", settings.Macros)
+
 	globals := iup.Text().SetAttributes("MULTILINE=YES, VISIBLECOLUMNS=36, VISIBLELINES=8, EXPAND=YES, FONTFACE=Monospace")
 	globals.SetAttribute("VALUE", defined.String())
 
@@ -275,6 +282,14 @@ func showSettings() {
 			frame("Database", "File", browser(keepassFile, "KeePass database"), "Key file", browser(keepassKey, "Key file")),
 			hint("A connection whose password is \"Read from KeePass\" takes it from an entry of this file.\n"+
 				"The master password is asked for once and the file is only read."),
+		).SetAttributes("GAP=8")},
+		{"Automation", "Rules and macros every connection gets.", iup.Vbox(
+			iup.Hbox(iup.Label("Common Expect rules"), iup.Fill(), templateButton(commonRules)).SetAttributes("ALIGNMENT=ACENTER"),
+			commonRules,
+			hint("Used by a connection when neither it nor its groups set rules. One per line: pattern => text to type."),
+			iup.Label("Common macros"),
+			commonMacros,
+			hint("Offered in the menu of every session tab. One per line: name => text to type."),
 		).SetAttributes("GAP=8")},
 		{"Variables", "Values shared by every connection.", iup.Vbox(
 			globals,
@@ -322,6 +337,23 @@ func showSettings() {
 		next.LogDir = strings.TrimSpace(iup.GetAttribute(logs, "VALUE"))
 		next.KeePassFile = strings.TrimSpace(iup.GetAttribute(keepassFile, "VALUE"))
 		next.KeePassKey = strings.TrimSpace(iup.GetAttribute(keepassKey, "VALUE"))
+		next.Expect = strings.TrimSpace(iup.GetAttribute(commonRules, "VALUE"))
+		next.Macros = strings.TrimSpace(iup.GetAttribute(commonMacros, "VALUE"))
+
+		if _, err := store.ParseExpect(next.Expect); err != nil {
+			iup.MessageError(iup.GetDialog(commonRules), "An Expect rule is written as: pattern => text to type. "+err.Error())
+			iup.SetFocus(commonRules)
+
+			return iup.DEFAULT
+		}
+
+		if _, err := store.ParseMacros(next.Macros); err != nil {
+			iup.MessageError(iup.GetDialog(commonMacros), "A macro is written as: name => text to type, each name once.")
+			iup.SetFocus(commonMacros)
+
+			return iup.DEFAULT
+		}
+
 		next.Variables = map[string]string{}
 
 		for _, line := range strings.Split(iup.GetAttribute(globals, "VALUE"), "\n") {

@@ -95,6 +95,8 @@ type Node struct {
 	Forwards []Forward `json:"forwards,omitempty"`
 	// Expect answers prompts of the session, in order.
 	Expect []expect.Rule `json:"expect,omitempty"`
+	// NoExpect stops the Expect rules of the groups and the common ones from applying here.
+	NoExpect bool `json:"no_expect,omitempty"`
 	// Before is a local command run before connecting, After one run when the session has ended.
 	Before string `json:"before,omitempty"`
 	After  string `json:"after,omitempty"`
@@ -486,11 +488,15 @@ func (n *Node) Path() []string {
 	return out
 }
 
-// Automation returns the Expect rules and local commands of n, each from the nearest node that sets it.
+// Automation returns the Expect rules and local commands of n, each from the nearest node that sets it; the rules are nil when nothing decides them.
 func (n *Node) Automation() (rules []expect.Rule, before, after string) {
 	for p := n; p != nil; p = p.parent {
 		if rules == nil && len(p.Expect) > 0 {
 			rules = p.Expect
+		}
+
+		if rules == nil && p.NoExpect {
+			rules = []expect.Rule{}
 		}
 
 		if before == "" {

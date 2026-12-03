@@ -39,3 +39,45 @@ func askText(title, label string, secret bool) (string, bool) {
 
 	return value, accepted
 }
+
+type kept struct {
+	value string
+	keep  bool
+	ok    bool
+}
+
+func askKeep(title, label, keepLabel string) kept {
+	text := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL, PASSWORD=YES")
+	keep := iup.Toggle(keepLabel)
+
+	var reply kept
+
+	ok := iup.Button("OK").SetAttributes("PADDING=10x3")
+	cancel := iup.Button("Cancel").SetAttributes("PADDING=10x3")
+
+	dlg := iup.Dialog(iup.Vbox(
+		iup.Label(label),
+		text,
+		keep,
+		iup.Hbox(iup.Fill(), cancel, ok).SetAttributes("NGAP=8"),
+	).SetAttributes("NMARGIN=14x12, NGAP=8"))
+	dlg.SetAttributes("RESIZE=NO, MINBOX=NO, MAXBOX=NO").SetAttribute("TITLE", title)
+	iup.SetAttributeHandle(dlg, "DEFAULTENTER", ok)
+	iup.SetAttributeHandle(dlg, "DEFAULTESC", cancel)
+	iup.SetAttributeHandle(dlg, "PARENTDIALOG", iup.GetHandle("dlg"))
+
+	ok.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int {
+		reply.ok = true
+
+		return iup.CLOSE
+	}))
+	cancel.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int { return iup.CLOSE }))
+
+	iup.Popup(dlg, iup.CENTERPARENT, iup.CENTERPARENT)
+
+	reply.value = iup.GetAttribute(text, "VALUE")
+	reply.keep = iup.GetAttribute(keep, "VALUE") == "ON"
+	iup.Destroy(dlg)
+
+	return reply
+}

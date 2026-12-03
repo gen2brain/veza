@@ -346,6 +346,18 @@ func TestAutomation(t *testing.T) {
 		t.Fatalf("inherited: %v %q %q", rules, before, after)
 	}
 
+	inner.NoExpect = true
+
+	if rules, _, _ := plain.Automation(); rules == nil || len(rules) != 0 {
+		t.Errorf("rules switched off in the group: %v", rules)
+	}
+
+	inner.NoExpect = false
+
+	if rules, _, _ := inner.Parent().Parent().Automation(); rules != nil {
+		t.Errorf("undecided rules: %v", rules)
+	}
+
 	rules, before, after = own.Automation()
 	if len(rules) != 1 || rules[0].Pattern != "x" || before != "mine" || after != "inner" {
 		t.Fatalf("own: %v %q %q", rules, before, after)

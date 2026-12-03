@@ -191,7 +191,7 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 
 			t.print("\r\n\033[31m" + err.Error() + "\033[0m\r\n")
 		} else {
-			t.serve(ctx, s, options.rules)
+			t.serve(ctx, s, options.rules, options.fill)
 
 			if ctx.Err() != nil {
 				s.Close()
@@ -264,7 +264,7 @@ func (t *streamTab) flushLog() {
 	}
 }
 
-func (t *streamTab) serve(ctx context.Context, s stream, rules []expect.Rule) {
+func (t *streamTab) serve(ctx context.Context, s stream, rules []expect.Rule, fill func(text string) (string, error)) {
 	matcher, _ := expect.New(rules)
 
 	var guard sync.Mutex
@@ -313,6 +313,19 @@ func (t *streamTab) serve(ctx context.Context, s stream, rules []expect.Rule) {
 				guard.Unlock()
 
 				for _, text := range sends {
+					if fill != nil {
+						filled, err := fill(string(text))
+						if err != nil {
+							if !errors.Is(err, context.Canceled) {
+								t.print("\r\n\033[31mExpect: " + err.Error() + "\033[0m\r\n")
+							}
+
+							continue
+						}
+
+						text = []byte(filled)
+					}
+
 					t.send(func(s stream) { s.Write(text) })
 				}
 			}

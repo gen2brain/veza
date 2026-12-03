@@ -3,6 +3,7 @@ package sshconn
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -101,6 +102,8 @@ func (c *Config) signers(agentConn *net.Conn) func() ([]ssh.Signer, error) {
 	}
 }
 
+const passphraseTries = 3
+
 func (c *Config) load(file string) (ssh.Signer, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -115,17 +118,23 @@ func (c *Config) load(file string) (ssh.Signer, error) {
 			return nil, fmt.Errorf("sshconn: %s needs a passphrase", file)
 		}
 
-		phrase, err := c.Passphrase(file)
-		if err != nil {
-			return nil, err
-		}
+		for try := 0; ; try++ {
+			phrase, err := c.Passphrase(file)
+			if err != nil {
+				return nil, err
+			}
 
-		signer, err = ssh.ParsePrivateKeyWithPassphrase(data, phrase)
-		if err != nil {
-			return nil, fmt.Errorf("sshconn: %s: %w", file, err)
-		}
+			signer, err = ssh.ParsePrivateKeyWithPassphrase(data, phrase)
+			if errors.Is(err, x509.IncorrectPasswordError) && try+1 < passphraseTries {
+				continue
+			}
 
-		return signer, nil
+			if err != nil {
+				return nil, fmt.Errorf("sshconn: %s: %w", file, err)
+			}
+
+			return signer, nil
+		}
 	}
 
 	if err != nil {

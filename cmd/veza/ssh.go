@@ -98,9 +98,7 @@ func sshConfig(n *store.Node, via *sshconn.Client) *sshconn.Config {
 				})
 			},
 		},
-		Passphrase: func(file string) ([]byte, error) {
-			return askSecret("Passphrase", "Passphrase for "+file)
-		},
+		Passphrase: keyPassphrase(),
 		Password: func() (string, error) {
 			if failed != nil {
 				return "", failed
@@ -262,6 +260,41 @@ func dialHops(ctx context.Context, hops []*store.Node, say func(string)) ([]*ssh
 	return clients, nil
 }
 
+func keyPassphrase() func(file string) ([]byte, error) {
+	asked := map[string]int{}
+
+	return func(file string) ([]byte, error) {
+		account := "key:" + file
+		asked[file]++
+
+		if asked[file] == 1 {
+			if value, err := savedPassword(account); err == nil && value != "" {
+				return []byte(value), nil
+			}
+		} else {
+			forgetPassword(account)
+		}
+
+		label := "Passphrase for " + file
+		if asked[file] > 1 {
+			label = "That was not it. Passphrase for " + file
+		}
+
+		reply := askMain(func() kept { return askKeep("Passphrase", label, "Keep it in the keyring") })
+		if !reply.ok {
+			return nil, context.Canceled
+		}
+
+		if reply.keep {
+			if err := savePassword(account, reply.value); err != nil {
+				onMain(func() { iup.MessageError(iup.GetHandle("dlg"), keyringError(err)) })
+			}
+		}
+
+		return []byte(reply.value), nil
+	}
+}
+
 type answer struct {
 	value string
 	ok    bool
@@ -335,8 +368,8 @@ func startForwards(ctx context.Context, t *streamTab, c *sshconn.Client, list []
 
 func sessionOptions(n *store.Node, host string, port int, userName string) (streamOptions, error) {
 	resolved := n.Resolve()
-	options := streamOptions{reconnect: resolved.Reconnect == store.On, cluster: resolved.Cluster, macros: n.AllMacros(), node: n,
-		lookup: variables(n, host, port, userName)}
+	options := streamOptions{reconnect: resolved.Reconnect == store.On, cluster: resolved.Cluster, macros: allMacros(n), node: n,
+		lookup: variables(n, host, port, userName, false)}
 
 	var err error
 	if options.automation, err = automate(n, host, port, userName); err != nil {

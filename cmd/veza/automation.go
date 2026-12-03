@@ -26,7 +26,21 @@ func shell(ctx context.Context, command string) *exec.Cmd {
 	return exec.CommandContext(ctx, "sh", "-c", command)
 }
 
-func variables(n *store.Node, host string, port int, userName string) subst.Lookup {
+func variables(n *store.Node, host string, port int, userName string, background bool) subst.Lookup {
+	ask := askText
+	unlock := asker(askHere)
+
+	if background {
+		unlock = askFromSession
+		ask = func(title, label string, secret bool) (string, bool) {
+			return askMain(func() answer {
+				v, ok := askText(title, label, secret)
+
+				return answer{v, ok}
+			}).unpack()
+		}
+	}
+
 	return func(kind, argument string) (string, bool, error) {
 		switch kind {
 		case "IP", "HOST":
@@ -54,7 +68,7 @@ func variables(n *store.Node, host string, port int, userName string) subst.Look
 			return os.Getenv(argument), true, nil
 		case "PASS":
 			if n.Resolve().Password == store.KeePass {
-				value, err := keepassPassword(n, askHere)
+				value, err := keepassPassword(n, unlock)
 
 				return value, true, err
 			}
@@ -65,14 +79,14 @@ func variables(n *store.Node, host string, port int, userName string) subst.Look
 				}
 			}
 
-			value, ok := askText("Password", "Password for "+n.Name, true)
+			value, ok := ask("Password", "Password for "+n.Name, true)
 			if !ok {
 				return "", true, context.Canceled
 			}
 
 			return value, true, nil
 		case "ASK":
-			value, ok := askText(n.Name, argument, false)
+			value, ok := ask(n.Name, argument, false)
 			if !ok {
 				return "", true, context.Canceled
 			}
@@ -96,12 +110,14 @@ func variables(n *store.Node, host string, port int, userName string) subst.Look
 
 type automation struct {
 	rules  []expect.Rule
+	fill   func(text string) (string, error)
 	before string
 	after  string
 }
 
 func automate(n *store.Node, host string, port int, userName string) (automation, error) {
-	lookup := variables(n, host, port, userName)
+	lookup := variables(n, host, port, userName, false)
+	later := variables(n, host, port, userName, true)
 
 	var (
 		a   automation
@@ -109,6 +125,9 @@ func automate(n *store.Node, host string, port int, userName string) (automation
 	)
 
 	rules, before, after := n.Automation()
+	if rules == nil {
+		rules, _ = store.ParseExpect(settings.Expect)
+	}
 
 	if a.before, err = subst.Expand(before, lookup); err != nil {
 		return a, err
@@ -118,15 +137,30 @@ func automate(n *store.Node, host string, port int, userName string) (automation
 		return a, err
 	}
 
-	for _, r := range rules {
-		if r.Send, err = subst.Expand(r.Send, lookup); err != nil {
-			return a, err
-		}
-
-		a.rules = append(a.rules, r)
-	}
+	a.rules = rules
+	a.fill = func(text string) (string, error) { return subst.Expand(text, later) }
 
 	return a, nil
+}
+
+func allMacros(n *store.Node) []store.Macro {
+	common, _ := store.ParseMacros(settings.Macros)
+	own := n.AllMacros()
+
+	var out []store.Macro
+
+next:
+	for _, m := range common {
+		for _, o := range own {
+			if o.Name == m.Name {
+				continue next
+			}
+		}
+
+		out = append(out, m)
+	}
+
+	return append(out, own...)
 }
 
 func runLocal(ctx context.Context, t *streamTab, what, command string) error {

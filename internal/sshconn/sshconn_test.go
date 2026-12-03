@@ -536,6 +536,22 @@ func TestKeyFile(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
+	tries := 0
+	cfg.Passphrase = func(string) ([]byte, error) {
+		tries++
+		if tries < 3 {
+			return []byte("other"), nil
+		}
+
+		return []byte("phrase"), nil
+	}
+
+	if c, err := Dial(ctx, cfg); err != nil || tries != 3 {
+		t.Errorf("right passphrase on the third try: %v after %d", err, tries)
+	} else {
+		c.Close()
+	}
+
 	cfg.Passphrase = func(string) ([]byte, error) { return []byte("other"), nil }
 	if c, err := Dial(ctx, cfg); err == nil {
 		c.Close()

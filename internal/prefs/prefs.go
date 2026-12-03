@@ -62,6 +62,10 @@ type Prefs struct {
 	KeePassFile string `json:"keepass_file"`
 	KeePassKey  string `json:"keepass_key"`
 
+	// Expect and Macros are the common rules and macros, in the text form of the editor.
+	Expect string `json:"expect,omitempty"`
+	Macros string `json:"macros,omitempty"`
+
 	// Variables are the values <GV:name> stands for.
 	Variables map[string]string `json:"variables,omitempty"`
 }
