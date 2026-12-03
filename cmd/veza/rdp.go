@@ -15,6 +15,7 @@ import (
 	"github.com/gen2brain/iup-go/iup"
 	"github.com/gen2brain/rdp"
 	"github.com/gen2brain/rdp/bitmap"
+	"github.com/gen2brain/rdp/mcs"
 
 	"github.com/gen2brain/veza/internal/pins"
 	"github.com/gen2brain/veza/internal/store"
@@ -202,6 +203,10 @@ func openRDP(n *store.Node) {
 		return iup.DEFAULT
 	}))
 	canvas.SetCallback("BUTTON_CB", iup.ButtonFunc(func(_ iup.Ihandle, button, pressed, x, y int, _ string) int {
+		if pressed == 1 {
+			t.again()
+		}
+
 		which := rdp.ButtonLeft
 
 		switch button {
@@ -228,6 +233,10 @@ func openRDP(n *store.Node) {
 		return iup.DEFAULT
 	}))
 	canvas.SetCallback("KEYPRESS_CB", iup.KeyPressFunc(func(_ iup.Ihandle, key, press int) int {
+		if press == 1 && iup.XKeyBase(key) == iup.K_CR {
+			t.again()
+		}
+
 		if sc, ok := rdpKeys[iup.XKeyBase(key)]; ok {
 			t.control(func(c *rdp.Client) { c.KeyScancode(sc.code, press == 1, sc.extended) })
 		}
@@ -237,7 +246,11 @@ func openRDP(n *store.Node) {
 
 	known := filepath.Join(iup.GetGlobal("CONFIGDIR"), appName, "rdp_hosts.json")
 
-	t.onResize(func() { go t.run(ctx, n, hops, known, address, domain, userName) }, func(w, h int) {
+	reconnect := resolved.Reconnect == store.On
+
+	t.onResize(func() {
+		go t.loop(ctx, reconnect, func() int { return t.run(ctx, n, hops, known, address, domain, userName) })
+	}, func(w, h int) {
 		t.input(func(c *rdp.Client) {
 			if cw, ch := c.DesktopSize(); cw != w || ch != h {
 				c.Resize(uint16(w), uint16(h))
@@ -268,7 +281,7 @@ func (t *rdpTab) input(f func(c *rdp.Client)) {
 	}
 }
 
-func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, known, address, domain, userName string) {
+func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, known, address, domain, userName string) int {
 	size := askMain(func() [2]int {
 		w, h := t.wanted()
 
@@ -278,7 +291,9 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 	options := []rdp.Option{
 		rdp.WithDesktopSize(uint16(size[0]), uint16(size[1])),
 		rdp.WithServerCertCheck(func(fingerprint string) error { return trustHost(known, address, fingerprint) }),
-		rdp.WithPasswordPrompt(func() (string, error) { return nodePassword(n, userName+"@"+address) }),
+		rdp.WithPasswordPrompt(func() (string, error) {
+			return t.password(func() (string, error) { return nodePassword(n, userName+"@"+address) })
+		}),
 	}
 
 	if len(hops) > 0 {
@@ -286,7 +301,7 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 		if err != nil {
 			t.say(err.Error())
 
-			return
+			return displayFailed
 		}
 
 		defer closeClients(clients)
@@ -303,10 +318,16 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 	c.OnClipboard = t.copyOut
 
 	if err := c.Connect(); err != nil {
+		if !unreachable(err) {
+			t.prove(false)
+		}
+
 		t.say(err.Error())
 
-		return
+		return displayFailed
 	}
+
+	t.prove(true)
 
 	t.mu.Lock()
 	t.client = c
@@ -317,8 +338,15 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 
 	t.show()
 
+	done := make(chan struct{})
+	defer close(done)
+
 	go func() {
-		<-ctx.Done()
+		select {
+		case <-ctx.Done():
+		case <-done:
+		}
+
 		c.Close()
 	}()
 
@@ -328,15 +356,21 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 			t.client = nil
 			t.mu.Unlock()
 
-			if ctx.Err() == nil {
-				t.say("The session has ended: " + err.Error())
+			if errors.Is(err, mcs.ErrDisconnected) {
+				t.say("The session has ended.")
+
+				return displayEnded
 			}
 
-			return
+			t.say("The connection was lost: " + err.Error())
+
+			return displayDropped
 		}
 
 		t.present()
 	}
+
+	return displayEnded
 }
 
 func (t *rdpTab) paint(c *rdp.Client, rects []bitmap.Rect) {

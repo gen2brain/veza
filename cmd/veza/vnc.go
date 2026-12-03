@@ -106,6 +106,10 @@ func openVNC(n *store.Node) {
 		return iup.DEFAULT
 	}))
 	canvas.SetCallback("BUTTON_CB", iup.ButtonFunc(func(_ iup.Ihandle, button, pressed, x, y int, _ string) int {
+		if pressed == 1 {
+			t.again()
+		}
+
 		bit := uint8(1)
 
 		switch button {
@@ -144,6 +148,10 @@ func openVNC(n *store.Node) {
 		return iup.DEFAULT
 	}))
 	canvas.SetCallback("KEYPRESS_CB", iup.KeyPressFunc(func(_ iup.Ihandle, key, press int) int {
+		if press == 1 && iup.XKeyBase(key) == iup.K_CR {
+			t.again()
+		}
+
 		if sym, ok := keysym(key); ok {
 			t.control(func(c *rfb.Conn) { c.Key(sym, press == 1) })
 		}
@@ -166,7 +174,7 @@ func openVNC(n *store.Node) {
 
 	known := filepath.Join(iup.GetGlobal("CONFIGDIR"), appName, "vnc_hosts.json")
 
-	go t.run(ctx, n, hops, known, address, userName)
+	go t.loop(ctx, resolved.Reconnect == store.On, func() int { return t.run(ctx, n, hops, known, address, userName) })
 }
 
 func (t *vncTab) control(f func(c *rfb.Conn)) {
@@ -185,10 +193,12 @@ func (t *vncTab) input(f func(c *rfb.Conn)) {
 	}
 }
 
-func (t *vncTab) run(ctx context.Context, n *store.Node, hops []*store.Node, known, address, userName string) {
+func (t *vncTab) run(ctx context.Context, n *store.Node, hops []*store.Node, known, address, userName string) int {
 	cfg := &rfb.Config{
-		User:     userName,
-		Password: func() (string, error) { return nodePassword(n, strings.TrimPrefix(userName+"@"+address, "@")) },
+		User: userName,
+		Password: func() (string, error) {
+			return t.password(func() (string, error) { return nodePassword(n, strings.TrimPrefix(userName+"@"+address, "@")) })
+		},
 		TLS: &tls.Config{InsecureSkipVerify: true, VerifyConnection: func(state tls.ConnectionState) error {
 			if len(state.PeerCertificates) == 0 {
 				return errors.New("the server sent no certificate")
@@ -205,7 +215,7 @@ func (t *vncTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 		if err != nil {
 			t.say(err.Error())
 
-			return
+			return displayFailed
 		}
 
 		defer closeClients(clients)
@@ -225,11 +235,24 @@ func (t *vncTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 			t.say(err.Error())
 		}
 
-		return
+		if errors.Is(err, rfb.ErrAuth) {
+			t.prove(false)
+		}
+
+		return displayFailed
 	}
 
+	t.prove(true)
+
+	done := make(chan struct{})
+	defer close(done)
+
 	go func() {
-		<-ctx.Done()
+		select {
+		case <-ctx.Done():
+		case <-done:
+		}
+
 		c.Close()
 	}()
 
@@ -256,10 +279,10 @@ func (t *vncTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 			t.link.Unlock()
 
 			if ctx.Err() == nil {
-				t.say("The session has ended: " + err.Error())
+				t.say("The connection was lost: " + err.Error())
 			}
 
-			return
+			return displayDropped
 		}
 
 		switch ev := ev.(type) {

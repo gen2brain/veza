@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"image"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gen2brain/iup-go/iup"
@@ -39,11 +41,124 @@ type display struct {
 	copied  string
 	offered string
 	cursors map[[sha256.Size]byte]iup.Ihandle
+
+	wake chan struct{}
+	idle atomic.Bool
+
+	secret string
+	proven bool
+}
+
+func (d *display) password(ask func() (string, error)) (string, error) {
+	d.mu.Lock()
+	secret, proven := d.secret, d.proven
+	d.mu.Unlock()
+
+	if proven {
+		return secret, nil
+	}
+
+	secret, err := ask()
+	if err == nil {
+		d.mu.Lock()
+		d.secret = secret
+		d.mu.Unlock()
+	}
+
+	return secret, err
+}
+
+func (d *display) prove(ok bool) {
+	d.mu.Lock()
+	d.proven = ok
+
+	if !ok {
+		d.secret = ""
+	}
+
+	d.mu.Unlock()
+}
+
+const (
+	displayFailed = iota
+	displayEnded
+	displayDropped
+)
+
+func (d *display) again() {
+	if d.idle.Load() {
+		select {
+		case d.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (d *display) loop(ctx context.Context, reconnect bool, once func() int) {
+	delay := retryFirst
+	retrying := false
+
+	for {
+		began := time.Now()
+		outcome := once()
+
+		if ctx.Err() != nil {
+			return
+		}
+
+		d.mu.Lock()
+		last := d.message
+		d.mu.Unlock()
+
+		if time.Since(began) > retryLimit {
+			delay = retryFirst
+		}
+
+		var timer <-chan time.Time
+
+		retrying = reconnect && (outcome == displayDropped || retrying && outcome == displayFailed)
+
+		if retrying {
+			d.say(fmt.Sprintf("%s\nConnecting again in %d seconds; press Enter or click to do it now.", last, int(delay.Seconds())))
+			timer = time.After(delay)
+			delay = min(2*delay, retryLimit)
+		} else {
+			d.say(last + "\nPress Enter or click to connect again.")
+		}
+
+		if outcome != displayFailed {
+			d.tell(strings.SplitN(last, "\n", 2)[0])
+		}
+
+		d.idle.Store(true)
+
+		select {
+		case <-d.wake:
+		case <-timer:
+		case <-ctx.Done():
+			return
+		}
+
+		d.idle.Store(false)
+		d.say("Connecting again...")
+	}
+}
+
+func (d *display) tell(body string) {
+	onMain(func() {
+		if settings.Notify && position(d.session) >= 0 && !watching(d.session) {
+			notify(d.title, body, nil, func(action int) {
+				if action >= 0 {
+					reveal(d.session)
+				}
+			})
+		}
+	})
 }
 
 func newDisplay(title, message string) *display {
 	canvas := iup.Canvas().SetAttributes("EXPAND=YES, BORDER=NO, CANFOCUS=YES")
-	d := &display{session: &session{name: title, title: title, view: canvas, icon: "monitor"}, canvas: canvas, message: message}
+	d := &display{session: &session{name: title, title: title, view: canvas, icon: "monitor"}, canvas: canvas, message: message, wake: make(chan struct{}, 1)}
 
 	d.frame = func(f func(pix []byte, width, height int)) {
 		d.mu.Lock()
