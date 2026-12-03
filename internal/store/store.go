@@ -26,6 +26,9 @@ var Protocols = []string{"ssh", "telnet", "vnc", "rdp", "serial", "shell"}
 
 var ports = map[string]int{"ssh": 22, "telnet": 23, "vnc": 5900, "rdp": 3389}
 
+// DefaultPort returns the usual port of the protocol, or 0.
+func DefaultPort(protocol string) int { return ports[protocol] }
+
 var (
 	// ErrNotFound is returned when no node has the identifier.
 	ErrNotFound = errors.New("store: not found")

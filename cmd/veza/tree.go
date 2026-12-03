@@ -114,6 +114,60 @@ func describe(n *store.Node) string {
 	return fmt.Sprintf("%s    %s://%s:%d", path, s.Protocol, target, s.Port)
 }
 
+const treeHint = "A double click opens a connection. A right click shows its menu; dragging moves it."
+
+func nodeTip(n *store.Node) string {
+	if n == nil {
+		return treeHint
+	}
+
+	if n.Kind == store.Group {
+		return fmt.Sprintf("%s\n%d connections", strings.Join(n.Path(), " / "), leaves(n.Children))
+	}
+
+	s := n.Resolve()
+	lines := []string{n.Name}
+
+	switch s.Protocol {
+	case "shell":
+		lines = append(lines, "Local shell")
+	case "serial":
+		lines = append(lines, "Serial line "+serialTitle(s))
+	default:
+		address := fmt.Sprintf("%s://%s:%d", s.Protocol, s.Host, s.Port)
+		if s.User != "" {
+			address = fmt.Sprintf("%s://%s@%s:%d", s.Protocol, s.User, s.Host, s.Port)
+		}
+
+		lines = append(lines, address)
+
+		if jump := connections.Find(s.Jump); jump != nil {
+			lines = append(lines, "Through "+jump.Name)
+		}
+
+		switch s.Password {
+		case store.Keyring:
+			lines = append(lines, "Password from the keyring")
+		case store.KeePass:
+			lines = append(lines, "Password from KeePass")
+		}
+
+		if len(n.Forwards) > 0 {
+			lines = append(lines, fmt.Sprintf("%d forwarded ports", len(n.Forwards)))
+		}
+	}
+
+	if s.Cluster != "" {
+		lines = append(lines, "Cluster "+s.Cluster)
+	}
+
+	if n.Volatile {
+		lines = append(lines, "From ~/.ssh/config")
+	}
+
+	return strings.Join(lines, "\n")
+}
+
 func target() *store.Node {
 	n := selectedNode()
 	if n == nil {

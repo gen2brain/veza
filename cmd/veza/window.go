@@ -14,6 +14,12 @@ func mainDialog() iup.Ihandle {
 		return iup.DEFAULT
 	}))
 	tree.SetCallback("RIGHTCLICK_CB", iup.RightClickFunc(treeMenu))
+	tree.SetAttribute("TIP", treeHint)
+	tree.SetCallback("TIPS_CB", iup.TipsFunc(func(_ iup.Ihandle, x, y int) int {
+		tree.SetAttribute("TIP", nodeTip(treeNode(iup.ConvertXYToPos(tree, x, y))))
+
+		return iup.DEFAULT
+	}))
 	tree.SetCallback("RENAME_CB", iup.RenameFunc(treeRenamed))
 	tree.SetCallback("DRAGDROP_CB", iup.DragDropFunc(treeDropped))
 	tree.SetCallback("SELECTION_CB", iup.SelectionFunc(func(iup.Ihandle, int, int) int {
@@ -34,15 +40,20 @@ func mainDialog() iup.Ihandle {
 	}))
 
 	toolbar := iup.Hbox(
-		withIcon(button("New connection", func() { newNode(false) }), "add"),
-		withIcon(button("New group", func() { newNode(true) }), "group"),
+		withIcon(button("New connection", func() { newNode(false) }), "add").SetAttribute("TIP", "Add a connection to the selected group"),
+		withIcon(button("New group", func() { newNode(true) }), "group").SetAttribute("TIP", "Add a group; its settings are inherited by everything inside it"),
+		withIcon(button("Import", func() {
+			menu := importMenu()
+			iup.Popup(menu, iup.MOUSEPOS, iup.MOUSEPOS)
+			iup.Destroy(menu)
+		}), "import").SetAttribute("TIP", "Bring in connections from PuTTY, Remmina or ~/.ssh/config"),
 		iup.Label("").SetAttribute("SEPARATOR", "VERTICAL"),
-		withIcon(button("Connect", func() { connect(selectedNode()) }), "connect"),
-		withIcon(button("Local shell", func() { openShell("Shell", "") }), "prompt"),
+		withIcon(button("Connect", func() { connect(selectedNode()) }), "connect").SetAttribute("TIP", "Open the selected connection in a new tab (a double click does the same)"),
+		withIcon(button("Local shell", func() { openShell("Shell", "") }), "prompt").SetAttribute("TIP", "Open a shell on this computer in a new tab"),
 		iup.Label("").SetAttribute("SEPARATOR", "VERTICAL"),
 		quickConnect(),
 		iup.Fill(),
-		withIcon(button("Preferences", showSettings), "settings"),
+		withIcon(button("Preferences", showSettings), "settings").SetAttribute("TIP", "Appearance, terminal, SSH, KeePass and variables"),
 	).SetAttributes("NMARGIN=8x6, NGAP=6, ALIGNMENT=ACENTER")
 
 	panes := iup.Split(tree, tabs).SetAttributes("ORIENTATION=VERTICAL, VALUE=220, MINMAX=100:500").SetHandle("split")

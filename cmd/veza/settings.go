@@ -211,6 +211,20 @@ func showSettings() {
 	globals := iup.Text().SetAttributes("MULTILINE=YES, VISIBLECOLUMNS=36, VISIBLELINES=8, EXPAND=YES, FONTFACE=Monospace")
 	globals.SetAttribute("VALUE", defined.String())
 
+	for field, text := range map[iup.Ihandle]string{
+		appearance:   "System follows the light or dark setting of the desktop.",
+		confirmClose: "Asks before the window is closed while more than one session is open.",
+		closeToTray:  "Closing the window hides it and the sessions stay connected; Quit in the icon's menu ends them.",
+		font:         "A monospaced font family. Empty takes the one of the system.",
+		scrollback:   "How many lines a terminal keeps above the screen.",
+		autocopy:     "Selecting text in a terminal copies it to the clipboard at once.",
+		keepalive:    "Seconds between the small messages that keep an idle SSH connection open; 0 sends none.",
+		logs:         "Where session logs are written when a connection has its session log on.",
+		keepassKey:   "Only when the database is opened with a key file, alone or together with the password.",
+	} {
+		field.SetAttribute("TIP", text)
+	}
+
 	pages := []page{
 		{"General", "How the application starts and looks.", iup.Vbox(
 			frame("Window", "Appearance", appearance, "Local shell at start", startShell, "Ask before closing sessions", confirmClose),
