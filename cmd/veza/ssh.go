@@ -85,6 +85,7 @@ func sshConfig(n *store.Node, via *sshconn.Client) *sshconn.Config {
 		User:         settings.User,
 		Agent:        settings.Agent == store.On,
 		ForwardAgent: settings.ForwardAgent == store.On,
+		ForwardX11:   settings.ForwardX11 == store.On,
 		Via:          via,
 		Legacy:       settings.Legacy == store.On,
 		HostKeys: &sshconn.HostKeys{
@@ -253,6 +254,10 @@ func dialHops(ctx context.Context, hops []*store.Node, say func(string)) ([]*ssh
 			closeClients(clients)
 
 			return nil, err
+		}
+
+		client.X11Error = func(err error) {
+			say("\033[33mX11 forwarding is off: " + err.Error() + "\033[0m\r\n")
 		}
 
 		clients = append(clients, client)

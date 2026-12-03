@@ -25,6 +25,8 @@ type Config struct {
 	Port int
 	User string
 
+	// ForwardX11 lets programs on the remote host open windows on the local X display.
+	ForwardX11 bool
 	// ForwardAgent lets programs on the remote host use the local SSH agent through the connection.
 	ForwardAgent bool
 	// Agent uses the keys of the running SSH agent.
@@ -67,6 +69,13 @@ type Client struct {
 
 	agent   net.Conn
 	forward bool
+
+	wantX11   bool
+	x11       *x11
+	x11Screen uint32
+	x11Setup  func() (*x11, uint32, error)
+	// X11Error receives the reason when X11 forwarding could not be set up; the shell still starts.
+	X11Error func(err error)
 }
 
 func (c *Config) address() string {
@@ -242,6 +251,8 @@ func Dial(ctx context.Context, cfg *Config) (*Client, error) {
 
 	client.Client = ssh.NewClient(c, chans, reqs)
 
+	client.wantX11, client.x11Setup = cfg.ForwardX11, localX11
+
 	if sock := os.Getenv("SSH_AUTH_SOCK"); cfg.ForwardAgent && sock != "" {
 		if err := agent.ForwardToRemote(client.Client, sock); err != nil {
 			client.Close()
@@ -287,6 +298,12 @@ func (c *Client) Shell(term string, cols, rows int) (*Shell, error) {
 			session.Close()
 
 			return nil, fmt.Errorf("sshconn: agent forwarding: %w", err)
+		}
+	}
+
+	if c.wantX11 {
+		if err := c.forwardX11(session); err != nil && c.X11Error != nil {
+			c.X11Error(err)
 		}
 	}
 

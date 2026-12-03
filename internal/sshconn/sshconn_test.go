@@ -2,10 +2,12 @@ package sshconn
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -307,6 +309,44 @@ func (s *server) session(sc *ssh.ServerConn, channel ssh.Channel, requests <-cha
 			s.mu.Unlock()
 
 			r.Reply(true, nil)
+		case "x11-req":
+			var want struct {
+				Single   bool
+				Protocol string
+				Cookie   string
+				Screen   uint32
+			}
+
+			ssh.Unmarshal(r.Payload, &want)
+			r.Reply(true, nil)
+
+			go func() {
+				back, backRequests, err := sc.OpenChannel("x11", ssh.Marshal(&struct {
+					Host string
+					Port uint32
+				}{"127.0.0.1", 1}))
+				if err != nil {
+					return
+				}
+
+				defer back.Close()
+
+				go ssh.DiscardRequests(backRequests)
+
+				cookie, _ := hex.DecodeString(want.Cookie)
+				setup := []byte{'l', 0, 11, 0, 0, 0, byte(len(want.Protocol)), 0, byte(len(cookie)), 0, 0, 0}
+				setup = append(setup, want.Protocol+"\x00\x00"...)
+				setup = append(setup, cookie...)
+				back.Write(setup)
+				back.Write([]byte("draw"))
+
+				reply := make([]byte, 5)
+				io.ReadFull(back, reply)
+
+				s.mu.Lock()
+				s.started = append(s.started, fmt.Sprintf("x11 screen %d said %s", want.Screen, reply))
+				s.mu.Unlock()
+			}()
 		case "auth-agent-req@openssh.com":
 			r.Reply(true, nil)
 
@@ -1024,5 +1064,93 @@ func TestAgentForwarding(t *testing.T) {
 		}
 
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestX11Forwarding(t *testing.T) {
+	if d, err := parseDisplay("unix:12.3"); err != nil || d.address != "/tmp/.X11-unix/X12" || d.screen != 3 || d.number != "12" {
+		t.Errorf("unix display: %+v, %v", d, err)
+	}
+
+	if d, err := parseDisplay("far.example:1"); err != nil || d.network != "tcp" || d.address != "far.example:6001" {
+		t.Errorf("TCP display: %+v, %v", d, err)
+	}
+
+	for _, bad := range []string{"", "host", ":", ":x"} {
+		if _, err := parseDisplay(bad); err == nil {
+			t.Errorf("display %q accepted", bad)
+		}
+	}
+
+	real := []byte("0123456789abcdef")
+	entry := func(number string, cookie []byte) []byte {
+		out := []byte{1, 0, 0, 4, 'h', 'o', 's', 't', 0, byte(len(number))}
+		out = append(out, number...)
+		out = append(out, 0, byte(len(cookieName)))
+		out = append(out, cookieName...)
+		out = append(out, 0, byte(len(cookie)))
+
+		return append(out, cookie...)
+	}
+
+	file := filepath.Join(t.TempDir(), "Xauthority")
+	os.WriteFile(file, append(entry("7", []byte("another display!")), entry("12", real)...), 0o600)
+
+	if got, err := xauthority(file, "12"); err != nil || !bytes.Equal(got, real) {
+		t.Fatalf("cookie: %q, %v", got, err)
+	}
+
+	if _, err := xauthority(file, "3"); err == nil {
+		t.Error("a cookie for a display that is not in the file")
+	}
+
+	local, remote := net.Pipe()
+	seen := make(chan []byte, 1)
+
+	go func() {
+		setup := make([]byte, 12+20+16+4)
+		io.ReadFull(remote, setup)
+		seen <- setup
+		remote.Write([]byte("drawn"))
+	}()
+
+	s := startServer(t, nil)
+	cfg, _, _ := s.config2(t)
+	cfg.Password = func() (string, error) { return "secret", nil }
+	cfg.ForwardX11 = true
+
+	c := dial(t, cfg)
+	c.x11Setup = func() (*x11, uint32, error) {
+		return &x11{fake: []byte("fake cookie 16 b"), real: real, dial: func() (net.Conn, error) { return local, nil }}, 2, nil
+	}
+
+	shell, err := c.Shell("xterm", 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer shell.Close()
+
+	select {
+	case setup := <-seen:
+		if setup[0] != 'l' || string(setup[12:12+len(cookieName)]) != cookieName || !bytes.Equal(setup[32:48], real) || string(setup[48:]) != "draw" {
+			t.Errorf("the display received %q", setup)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("nothing reached the display")
+	}
+
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		s.mu.Lock()
+		ok := slices.Contains(s.started, "x11 screen 2 said drawn")
+		s.mu.Unlock()
+
+		if ok {
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatal("the answer of the display did not reach the server")
+		}
 	}
 }

@@ -48,6 +48,8 @@ type Settings struct {
 	Key string `json:"key,omitempty"`
 	// Agent is "on" or "off".
 	Agent string `json:"agent,omitempty"`
+	// ForwardX11 is "on" to let programs on the remote host open windows on the local X display, or "off".
+	ForwardX11 string `json:"forward_x11,omitempty"`
 	// ForwardAgent is "on" to let the remote host use the local SSH agent, or "off".
 	ForwardAgent string `json:"forward_agent,omitempty"`
 	// Password is "keyring" when the password is kept in the keyring under the identifier of this node, "keepass"
@@ -399,6 +401,10 @@ func (n *Node) Inherit() Settings {
 			out.ForwardAgent = p.ForwardAgent
 		}
 
+		if out.ForwardX11 == "" {
+			out.ForwardX11 = p.ForwardX11
+		}
+
 		if out.Password == "" {
 			out.Password = p.Password
 			out.Entry = p.Entry
@@ -459,6 +465,10 @@ func (n *Node) Inherit() Settings {
 
 	if out.ForwardAgent == "" {
 		out.ForwardAgent = Off
+	}
+
+	if out.ForwardX11 == "" {
+		out.ForwardX11 = Off
 	}
 
 	return out

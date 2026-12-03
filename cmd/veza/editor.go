@@ -84,6 +84,8 @@ func editNode(n, parent *store.Node) bool {
 
 	forwardAgent := choice(n.ForwardAgent, "Inherited ("+inherited.ForwardAgent+")", store.On, "Forward the agent", store.Off, "Do not forward")
 
+	forwardX11 := choice(n.ForwardX11, "Inherited ("+inherited.ForwardX11+")", store.On, "Forward X11", store.Off, "Do not forward")
+
 	how := inherited.Password
 	if how == store.Keyring {
 		how = "keyring"
@@ -243,6 +245,7 @@ func editNode(n, parent *store.Node) bool {
 		port:              "Empty takes the usual port of the protocol, or the one the group sets.",
 		user:              "Empty takes the group's user, the KeePass entry's, ~/.ssh/config's, or your own name.",
 		key:               "A private key file tried before the agent and the password. Empty tries the usual keys in ~/.ssh.",
+		forwardX11.list:   "Graphical programs started on the remote host show their windows here, like ssh -X. Needs an X display on this computer.",
 		forwardAgent.list: "Lets programs on the remote host use your local SSH agent, like ssh -A. Only for hosts you trust.",
 		agent.list:        "Whether keys offered by the SSH agent (ssh-agent, a keyring, KeePassXC) are tried.",
 		mode.list:         "Where the password comes from when the server asks for one.",
@@ -312,7 +315,7 @@ func editNode(n, parent *store.Node) bool {
 			target,
 		).SetAttributes("GAP=10")},
 		{"Login", "Keys, passwords and the way to the host.", iup.Vbox(
-			frame("Keys", "Private key", iup.Hbox(key, browse).SetAttributes("NGAP=4, ALIGNMENT=ACENTER"), "Agent", agent.list, "Agent forwarding", forwardAgent.list),
+			frame("Keys", "Private key", iup.Hbox(key, browse).SetAttributes("NGAP=4, ALIGNMENT=ACENTER"), "Agent", agent.list, "Agent forwarding", forwardAgent.list, "X11 forwarding", forwardX11.list),
 			frame("Password", "Password", mode.list, "", password,
 				"KeePass entry", iup.Hbox(entryName, pick).SetAttributes("NGAP=4, ALIGNMENT=ACENTER")),
 			frame("Route", "Jump host", jump, "Old devices", legacy.list),
@@ -456,6 +459,7 @@ func editNode(n, parent *store.Node) bool {
 		n.Key = strings.TrimSpace(iup.GetAttribute(key, "VALUE"))
 		n.Agent = agent.value()
 		n.ForwardAgent = forwardAgent.value()
+		n.ForwardX11 = forwardX11.value()
 		n.Legacy = legacy.value()
 		n.Reconnect = reconnect.value()
 		n.Log = logging.value()
