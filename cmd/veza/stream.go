@@ -13,6 +13,7 @@ import (
 
 	"github.com/gen2brain/iup-go/iup"
 
+	"github.com/gen2brain/veza/internal/expect"
 	"github.com/gen2brain/veza/internal/sshconn"
 	"github.com/gen2brain/veza/internal/termlog"
 )
@@ -48,6 +49,7 @@ type streamTab struct {
 type streamOptions struct {
 	reconnect bool
 	logFile   string
+	automation
 }
 
 const (
@@ -134,7 +136,13 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 		began := time.Now()
 		dropped := false
 
-		s, err := start(ctx, t)
+		var s stream
+
+		err := runLocal(ctx, t, "Before", options.before)
+		if err == nil {
+			s, err = start(ctx, t)
+		}
+
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -142,7 +150,7 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 
 			t.print("\r\n\033[31m" + err.Error() + "\033[0m\r\n")
 		} else {
-			t.serve(ctx, s)
+			t.serve(ctx, s, options.rules)
 
 			if ctx.Err() != nil {
 				s.Close()
@@ -160,6 +168,12 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 				t.print("\r\n\033[33mThe connection was lost.\033[0m\r\n")
 			} else {
 				t.print("\r\n\033[33mThe session has ended.\033[0m\r\n")
+			}
+		}
+
+		if err == nil {
+			if failed := runLocal(ctx, t, "After", options.after); failed != nil {
+				t.print("\033[31m" + failed.Error() + "\033[0m\r\n")
 			}
 		}
 
@@ -209,7 +223,11 @@ func (t *streamTab) flushLog() {
 	}
 }
 
-func (t *streamTab) serve(ctx context.Context, s stream) {
+func (t *streamTab) serve(ctx context.Context, s stream, rules []expect.Rule) {
+	matcher, _ := expect.New(rules)
+
+	var guard sync.Mutex
+
 	t.connected.Store(true)
 	defer t.connected.Store(false)
 
@@ -243,6 +261,14 @@ func (t *streamTab) serve(ctx context.Context, s stream) {
 			n, err := s.Read(buf)
 			if n > 0 {
 				t.output(buf[:n])
+
+				guard.Lock()
+				sends := matcher.Feed(buf[:n])
+				guard.Unlock()
+
+				for _, text := range sends {
+					t.send(func(s stream) { s.Write(text) })
+				}
 			}
 
 			if err != nil {
@@ -251,10 +277,22 @@ func (t *streamTab) serve(ctx context.Context, s stream) {
 		}
 	}()
 
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+
 	for {
 		select {
 		case f := <-t.input:
 			f(s)
+		case <-tick.C:
+			guard.Lock()
+			waiting := matcher.Waiting()
+			expired := matcher.Expired()
+			guard.Unlock()
+
+			if expired {
+				t.print("\r\n\033[2mExpect gave up waiting for " + waiting + "\033[0m\r\n")
+			}
 		case <-done:
 			return
 		case <-ctx.Done():

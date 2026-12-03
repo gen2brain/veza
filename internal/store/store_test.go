@@ -304,3 +304,24 @@ func TestVolatile(t *testing.T) {
 		t.Errorf("inherited values of web: %+v", got)
 	}
 }
+
+func TestExpectText(t *testing.T) {
+	text := "(?i)login:\\s*$ => admin\nassword: => <PASS>\n\n[>#] $ => q\\c\nMore => "
+
+	rules, err := ParseExpect(text)
+	if err != nil || len(rules) != 4 || rules[0].Pattern != `(?i)login:\s*$` || rules[1].Send != "<PASS>" ||
+		!rules[2].NoEnter || rules[2].Send != "q" || rules[3].Send != "" || rules[3].NoEnter {
+		t.Fatalf("rules: %+v, %v", rules, err)
+	}
+
+	again, err := ParseExpect(FormatExpect(rules))
+	if err != nil || !reflect.DeepEqual(again, rules) {
+		t.Errorf("written and read back: %+v, %v", again, err)
+	}
+
+	for _, bad := range []string{"no arrow here", " => text", "( => x"} {
+		if _, err := ParseExpect(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}

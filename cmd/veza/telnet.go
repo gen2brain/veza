@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strconv"
@@ -23,7 +24,16 @@ func openTelnet(n *store.Node) {
 
 	address := net.JoinHostPort(settings.Host, strconv.Itoa(settings.Port))
 
-	openStream(n.Name, sessionOptions(n), func(ctx context.Context, t *streamTab) (stream, error) {
+	options, err := sessionOptions(n, settings.Host, settings.Port, settings.User)
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			iup.MessageError(iup.GetHandle("dlg"), err.Error())
+		}
+
+		return
+	}
+
+	openStream(n.Name, options, func(ctx context.Context, t *streamTab) (stream, error) {
 		t.print(fmt.Sprintf("Connecting to %s with Telnet...\r\n", address))
 
 		size := askMain(func() [2]int {

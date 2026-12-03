@@ -127,6 +127,12 @@ func editNode(n, parent *store.Node) bool {
 	reconnect := choice(n.Reconnect, "Inherited ("+inherited.Reconnect+")", store.On, "Reconnect by itself", store.Off, "Wait for Enter")
 	logging := choice(n.Log, "Inherited ("+inherited.Log+")", store.On, "Write the session to a file", store.Off, "No log")
 
+	before := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.Before)
+	after := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.After)
+	rules := iup.Text().SetAttributes("MULTILINE=YES, VISIBLECOLUMNS=24, VISIBLELINES=3, EXPAND=HORIZONTAL")
+	rules.SetAttribute("VALUE", store.FormatExpect(n.Expect))
+	rules.SetAttribute("TIP", "One rule per line: pattern => text to type\nassword: => <PASS>\nVariables: <IP> <PORT> <USER> <PASS> <NAME> <ENV:x> <CMD:x> <ASK:x>")
+
 	pairs := []any{"Name", name, "Protocol", protocol}
 	if !group {
 		pairs = append(pairs, "Host", host)
@@ -137,7 +143,7 @@ func editNode(n, parent *store.Node) bool {
 		"Agent", agent.list, "Password", mode.list, "", password, "Jump host", jump, "Old devices", legacy.list, "When it drops", reconnect.list, "Session log", logging.list)
 
 	if !group {
-		pairs = append(pairs, "Forwards", forwards)
+		pairs = append(pairs, "Forwards", forwards, "Expect", rules, "Run before", before, "Run after", after)
 	}
 
 	accepted := false
@@ -162,6 +168,13 @@ func editNode(n, parent *store.Node) bool {
 	ok.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int {
 		if strings.TrimSpace(iup.GetAttribute(name, "VALUE")) == "" {
 			iup.SetFocus(name)
+
+			return iup.DEFAULT
+		}
+
+		if _, err := store.ParseExpect(iup.GetAttribute(rules, "VALUE")); err != nil {
+			iup.MessageError(iup.GetDialog(name), "An Expect rule is written as: pattern => text to type. "+err.Error())
+			iup.SetFocus(rules)
 
 			return iup.DEFAULT
 		}
@@ -203,6 +216,9 @@ func editNode(n, parent *store.Node) bool {
 
 		if !group {
 			n.Forwards, _ = store.ParseForwards(iup.GetAttribute(forwards, "VALUE"))
+			n.Expect, _ = store.ParseExpect(iup.GetAttribute(rules, "VALUE"))
+			n.Before = strings.TrimSpace(iup.GetAttribute(before, "VALUE"))
+			n.After = strings.TrimSpace(iup.GetAttribute(after, "VALUE"))
 		}
 
 		if v := jump.GetInt("VALUE"); v >= 1 && v <= len(jumpIDs) {

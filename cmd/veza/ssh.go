@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -153,7 +154,18 @@ func openSSH(n *store.Node) {
 		return
 	}
 
-	openStream(n.Name, sessionOptions(n), func(ctx context.Context, t *streamTab) (stream, error) {
+	target := resolveSSH(n)
+
+	options, err := sessionOptions(n, target.Host, target.Port, target.User)
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			iup.MessageError(iup.GetHandle("dlg"), err.Error())
+		}
+
+		return
+	}
+
+	openStream(n.Name, options, func(ctx context.Context, t *streamTab) (stream, error) {
 		var clients []*sshconn.Client
 
 		for _, hop := range hops {
@@ -276,13 +288,18 @@ func startForwards(ctx context.Context, t *streamTab, c *sshconn.Client, list []
 	return out
 }
 
-func sessionOptions(n *store.Node) streamOptions {
+func sessionOptions(n *store.Node, host string, port int, userName string) (streamOptions, error) {
 	resolved := n.Resolve()
 	options := streamOptions{reconnect: resolved.Reconnect == store.On}
+
+	var err error
+	if options.automation, err = automate(n, host, port, userName); err != nil {
+		return options, err
+	}
 
 	if resolved.Log == store.On {
 		options.logFile = filepath.Join(logDir(), termlog.Name(n.Name, time.Now().Format("20060102-150405")))
 	}
 
-	return options
+	return options, nil
 }

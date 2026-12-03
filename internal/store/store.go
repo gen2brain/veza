@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/gen2brain/veza/internal/expect"
 )
 
 // Kind tells a group from a connection.
@@ -74,6 +76,11 @@ type Node struct {
 	Children []*Node `json:"children,omitempty"`
 	// Forwards are the forwarded ports of an SSH connection; they are not inherited.
 	Forwards []Forward `json:"forwards,omitempty"`
+	// Expect answers prompts of the session, in order.
+	Expect []expect.Rule `json:"expect,omitempty"`
+	// Before is a local command run before connecting, After one run when the session has ended.
+	Before string `json:"before,omitempty"`
+	After  string `json:"after,omitempty"`
 
 	Settings
 
