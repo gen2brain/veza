@@ -19,6 +19,7 @@ type session struct {
 	close   func()
 	cluster string
 	typeIn  func(data []byte)
+	signal  func()
 	macros  []store.Macro
 	lookup  subst.Lookup
 }
@@ -43,6 +44,10 @@ func connect(n *store.Node) {
 		return
 	case "telnet":
 		openTelnet(n)
+
+		return
+	case "serial":
+		openSerial(n)
 
 		return
 	}
@@ -307,6 +312,10 @@ func tabMenu(_ iup.Ihandle, pos int) int {
 		}))
 
 		entries = append(entries, iup.Submenu("Cluster", iup.Menu(choices...)), iup.Separator())
+	}
+
+	if s.signal != nil {
+		entries = append(entries, item("Send break", s.signal), iup.Separator())
 	}
 
 	entries = append(entries, item("Close", func() { closeSession(s) }))

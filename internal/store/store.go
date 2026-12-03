@@ -57,6 +57,10 @@ type Settings struct {
 	Log string `json:"log,omitempty"`
 	// Cluster names the set of sessions that receive what is typed into any of them.
 	Cluster string `json:"cluster,omitempty"`
+	// Device is the serial device, Baud its speed and Framing its character format such as "8N1".
+	Device  string `json:"device,omitempty"`
+	Baud    int    `json:"baud,omitempty"`
+	Framing string `json:"framing,omitempty"`
 }
 
 const (
@@ -396,6 +400,14 @@ func (n *Node) Inherit() Settings {
 
 		if out.Cluster == "" {
 			out.Cluster = p.Cluster
+		}
+
+		if out.Baud == 0 {
+			out.Baud = p.Baud
+		}
+
+		if out.Framing == "" {
+			out.Framing = p.Framing
 		}
 	}
 

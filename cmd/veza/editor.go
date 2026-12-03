@@ -12,6 +12,7 @@ import (
 	"github.com/gen2brain/secret"
 
 	"github.com/gen2brain/veza/internal/expect"
+	"github.com/gen2brain/veza/internal/serial"
 	"github.com/gen2brain/veza/internal/store"
 )
 
@@ -138,14 +139,78 @@ func editNode(n, parent *store.Node) bool {
 	rules := iup.Text().SetAttributes("MULTILINE=YES, VISIBLECOLUMNS=36, VISIBLELINES=5, EXPAND=YES, FONTFACE=Monospace")
 	rules.SetAttribute("VALUE", store.FormatExpect(n.Expect))
 
-	frameLabels = nil
-
-	target := []any{"Name", name, "Protocol", protocol}
-	if !group {
-		target = append(target, "Host", host)
+	device := iup.List().SetAttributes("DROPDOWN=YES, EDITBOX=YES, VISIBLEITEMS=8, EXPAND=HORIZONTAL")
+	for i, d := range serial.Devices() {
+		iup.SetAttributeId(device, "", i+1, d)
 	}
 
-	target = append(target, "Port", port, "User", user)
+	device.SetAttribute("VALUE", n.Device)
+
+	baud := iup.List().SetAttributes("DROPDOWN=YES, EDITBOX=YES, VISIBLEITEMS=12, VISIBLECOLUMNS=8, MASK=/d*")
+	for i, b := range serial.Bauds {
+		iup.SetAttributeId(baud, "", i+1, b)
+	}
+
+	if n.Baud != 0 {
+		baud.SetAttribute("VALUE", n.Baud)
+	}
+
+	inheritedFraming := inherited.Framing
+	if inheritedFraming == "" {
+		inheritedFraming = serial.DefaultFraming
+	}
+
+	var framings []string
+	for _, f := range serial.Framings {
+		framings = append(framings, f, f)
+	}
+
+	framing := choice(n.Framing, "Inherited ("+inheritedFraming+")", framings...)
+
+	line := []any{"Speed", baud, "Framing", framing.list}
+	if !group {
+		line = append([]any{"Device", device}, line...)
+	}
+
+	frameLabels = nil
+
+	network := []any{"Port", port, "User", user}
+	if !group {
+		network = append([]any{"Host", host}, network...)
+	}
+
+	networkFrame := frame("Network", network...)
+	lineFrame := frame("Serial line", line...)
+
+	var target iup.Ihandle
+
+	if group {
+		target = iup.Vbox(networkFrame, lineFrame).SetAttributes("GAP=10")
+	} else {
+		target = iup.Zbox(networkFrame, lineFrame).SetAttributes("ALIGNMENT=NW")
+
+		adapt := func() {
+			effective := inherited.Protocol
+			if v := protocol.GetInt("VALUE"); v >= 2 && v-2 < len(store.Protocols) {
+				effective = store.Protocols[v-2]
+			}
+
+			if effective == "serial" {
+				target.SetAttribute("VALUEPOS", 1)
+			} else {
+				target.SetAttribute("VALUEPOS", 0)
+			}
+		}
+
+		adapt()
+		protocol.SetCallback("ACTION", iup.ListActionFunc(func(_ iup.Ihandle, _ string, _, state int) int {
+			if state == 1 {
+				adapt()
+			}
+
+			return iup.DEFAULT
+		}))
+	}
 
 	general := "What it is called and where it connects."
 	if group {
@@ -154,7 +219,8 @@ func editNode(n, parent *store.Node) bool {
 
 	pages := []page{
 		{"General", general, iup.Vbox(
-			frame("Target", target...),
+			frame("Connection", "Name", name, "Protocol", protocol),
+			target,
 		).SetAttributes("GAP=10")},
 		{"Login", "Keys, passwords and the way to the host.", iup.Vbox(
 			frame("Keys", "Private key", iup.Hbox(key, browse).SetAttributes("NGAP=4, ALIGNMENT=ACENTER"), "Agent", agent.list),
@@ -292,6 +358,12 @@ func editNode(n, parent *store.Node) bool {
 			n.Forwards, _ = store.ParseForwards(iup.GetAttribute(forwards, "VALUE"))
 		}
 
+		if !group {
+			n.Device = strings.TrimSpace(iup.GetAttribute(device, "VALUE"))
+		}
+
+		n.Baud, _ = strconv.Atoi(iup.GetAttribute(baud, "VALUE"))
+		n.Framing = framing.value()
 		n.Cluster = strings.TrimSpace(iup.GetAttribute(cluster, "VALUE"))
 		n.Macros, _ = store.ParseMacros(iup.GetAttribute(macros, "VALUE"))
 		n.Expect, _ = store.ParseExpect(iup.GetAttribute(rules, "VALUE"))

@@ -93,6 +93,10 @@ func describe(n *store.Node) string {
 		return path + "    local shell"
 	}
 
+	if s.Protocol == "serial" {
+		return fmt.Sprintf("%s    %s", path, serialTitle(s))
+	}
+
 	target := s.Host
 	if s.User != "" {
 		target = s.User + "@" + target

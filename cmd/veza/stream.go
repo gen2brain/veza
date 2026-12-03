@@ -52,6 +52,7 @@ type streamOptions struct {
 	reconnect bool
 	logFile   string
 	cluster   string
+	breaks    bool
 	macros    []store.Macro
 	lookup    subst.Lookup
 	automation
@@ -111,6 +112,16 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 
 		return iup.DEFAULT
 	}))
+
+	if options.breaks {
+		t.signal = func() {
+			t.send(func(s stream) {
+				if line, ok := s.(interface{ Break() error }); ok {
+					line.Break()
+				}
+			})
+		}
+	}
 
 	addSession(t.session)
 
