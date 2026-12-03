@@ -21,6 +21,7 @@ require (
 	github.com/jcmturner/goidentity/v6 v6.0.1 // indirect
 	github.com/jcmturner/gokrb5/v8 v8.4.4 // indirect
 	github.com/jcmturner/rpc/v2 v2.0.3 // indirect
+	github.com/kr/fs v0.1.0 // indirect
 	github.com/oiweiwei/go-msrpc v1.1.5 // indirect
 	github.com/tobischo/argon2 v0.2.0 // indirect
 	golang.org/x/net v0.62.0 // indirect
@@ -41,6 +42,7 @@ require (
 	github.com/gen2brain/folio v0.3.2
 	github.com/gen2brain/pngn v0.1.3
 	github.com/gen2brain/rfb v0.0.0
+	github.com/pkg/sftp v1.13.13
 	gopkg.in/yaml.v3 v3.0.1
 )
 

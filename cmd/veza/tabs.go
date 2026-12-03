@@ -11,6 +11,7 @@ import (
 
 	"github.com/gen2brain/iup-go/iup"
 
+	"github.com/gen2brain/veza/internal/sshconn"
 	"github.com/gen2brain/veza/internal/store"
 	"github.com/gen2brain/veza/internal/subst"
 )
@@ -26,6 +27,7 @@ type session struct {
 	node    *store.Node
 	since   atomic.Int64
 	facts   func() [][2]string
+	remote  func() *sshconn.Client
 	macros  []store.Macro
 	lookup  subst.Lookup
 }
@@ -362,6 +364,16 @@ func tabMenu(_ iup.Ihandle, pos int) int {
 
 	if iup.GetClassName(s.view) == "terminal" {
 		entries = append(entries, item("Find...", func() { showFind(s.view) }))
+	}
+
+	if s.remote != nil {
+		entries = append(entries, item("Files...", func() {
+			if client := s.remote(); client != nil {
+				showFiles(s.title, client)
+			} else {
+				iup.GetHandle("status").SetAttribute("TITLE", "The session is not connected.")
+			}
+		}))
 	}
 
 	entries = append(entries, item("Duplicate", func() {

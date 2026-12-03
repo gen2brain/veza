@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 )
@@ -390,4 +391,9 @@ func (c *Client) Keepalive(ctx context.Context, interval time.Duration) error {
 			}
 		}
 	}
+}
+
+// Files opens the file transfer subsystem of the connection.
+func (c *Client) Files() (*sftp.Client, error) {
+	return sftp.NewClient(c.Client)
 }

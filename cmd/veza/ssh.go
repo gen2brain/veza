@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gen2brain/iup-go/iup"
@@ -182,6 +183,9 @@ func openSSH(n *store.Node) {
 		return
 	}
 
+	var current atomic.Pointer[sshconn.Client]
+
+	options.remote = current.Load
 	options.facts = func() [][2]string {
 		var rows [][2]string
 
@@ -214,6 +218,7 @@ func openSSH(n *store.Node) {
 		})
 
 		last := clients[len(clients)-1]
+		current.Store(last)
 
 		shell, err := last.Shell(termName, size[0], size[1])
 		if err != nil {

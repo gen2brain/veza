@@ -53,6 +53,7 @@ type streamOptions struct {
 	logFile   string
 	node      *store.Node
 	facts     func() [][2]string
+	remote    func() *sshconn.Client
 	cluster   string
 	breaks    bool
 	macros    []store.Macro
@@ -76,6 +77,7 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 	t.close = t.stop
 	t.cluster = options.cluster
 	t.node = options.node
+	t.remote = options.remote
 	t.facts = func() [][2]string {
 		var rows [][2]string
 

@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -386,6 +387,22 @@ func (s *server) session(sc *ssh.ServerConn, channel ssh.Channel, requests <-cha
 
 					fmt.Fprintf(channel, "echo %s\r\n", lines.Text())
 				}
+			}()
+		case "subsystem":
+			if string(r.Payload[4:]) != "sftp" {
+				r.Reply(false, nil)
+
+				continue
+			}
+
+			r.Reply(true, nil)
+
+			go func() {
+				if files, err := sftp.NewServer(channel); err == nil {
+					files.Serve()
+				}
+
+				channel.Close()
 			}()
 		default:
 			if r.WantReply {
@@ -1152,5 +1169,41 @@ func TestX11Forwarding(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("the answer of the display did not reach the server")
 		}
+	}
+}
+
+func TestFiles(t *testing.T) {
+	s := startServer(t, nil)
+	cfg, _, _ := s.config2(t)
+	cfg.Password = func() (string, error) { return "secret", nil }
+
+	files, err := dial(t, cfg).Files()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer files.Close()
+
+	dir := filepath.Join(t.TempDir(), "sub")
+
+	if err := files.Mkdir(dir); err != nil {
+		t.Fatal(err)
+	}
+
+	f, err := files.Create(filepath.Join(dir, "note.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.Write([]byte("through sftp"))
+	f.Close()
+
+	list, err := files.ReadDir(dir)
+	if err != nil || len(list) != 1 || list[0].Name() != "note.txt" || list[0].Size() != 12 {
+		t.Fatalf("listing: %v, %v", list, err)
+	}
+
+	if data, err := os.ReadFile(filepath.Join(dir, "note.txt")); err != nil || string(data) != "through sftp" {
+		t.Errorf("on disk: %q, %v", data, err)
 	}
 }
