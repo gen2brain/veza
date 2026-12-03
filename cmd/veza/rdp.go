@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"net"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"github.com/gen2brain/rdp"
 	"github.com/gen2brain/rdp/bitmap"
 
+	"github.com/gen2brain/veza/internal/pins"
 	"github.com/gen2brain/veza/internal/store"
 )
 
@@ -95,6 +97,54 @@ func rdpPassword(n *store.Node, target string) (string, error) {
 	b, err := askSecret("Password", "Password for "+target)
 
 	return string(b), err
+}
+
+var errHostRejected = errors.New("The certificate of the host was not accepted.")
+
+func spaced(fingerprint string) string {
+	var out strings.Builder
+
+	for i := 0; i < len(fingerprint); i += 4 {
+		if i > 0 && i%32 == 0 {
+			out.WriteString("\n")
+		} else if i > 0 {
+			out.WriteString(" ")
+		}
+
+		out.WriteString(fingerprint[i:min(i+4, len(fingerprint))])
+	}
+
+	return out.String()
+}
+
+func trustHost(file, address, fingerprint string) error {
+	hosts, err := pins.Open(file)
+	if err != nil {
+		return err
+	}
+
+	before, ok := hosts.Get(address)
+	if ok && before == fingerprint {
+		return nil
+	}
+
+	text := fmt.Sprintf("The host %s is not known.\n\nCertificate fingerprint (SHA-256):\n%s\n\nAccept the certificate and remember it?",
+		address, spaced(fingerprint))
+	if ok {
+		text = fmt.Sprintf("The certificate of %s HAS CHANGED.\n\nSomeone may be intercepting the connection, or the host was reinstalled.\n\n"+
+			"Remembered:\n%s\n\nPresented now:\n%s\n\nAccept the new certificate?", address, spaced(before), spaced(fingerprint))
+	}
+
+	title := "Unknown host"
+	if ok {
+		title = "Certificate changed"
+	}
+
+	if !askMain(func() bool { return iup.Alarm(title, text, "Cancel", "Accept", "") == 2 }) {
+		return errHostRejected
+	}
+
+	return hosts.Set(address, fingerprint)
 }
 
 func openRDP(n *store.Node) {
@@ -187,7 +237,7 @@ func openRDP(n *store.Node) {
 
 	addSession(t.session)
 
-	go t.run(ctx, n, address, domain, userName)
+	go t.run(ctx, n, filepath.Join(iup.GetGlobal("CONFIGDIR"), appName, "rdp_hosts.json"), address, domain, userName)
 }
 
 func (t *rdpTab) wanted() (int, int) {
@@ -214,7 +264,7 @@ func (t *rdpTab) say(text string) {
 	onMain(func() { iup.Update(t.canvas) })
 }
 
-func (t *rdpTab) run(ctx context.Context, n *store.Node, address, domain, userName string) {
+func (t *rdpTab) run(ctx context.Context, n *store.Node, known, address, domain, userName string) {
 	password, err := rdpPassword(n, userName+"@"+address)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -232,7 +282,8 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, address, domain, userNa
 		return [2]int{w, h}
 	})
 
-	c := rdp.NewClient(address, domain, userName, password, rdp.WithDesktopSize(uint16(size[0]), uint16(size[1])))
+	c := rdp.NewClient(address, domain, userName, password, rdp.WithDesktopSize(uint16(size[0]), uint16(size[1])),
+		rdp.WithServerCertCheck(func(fingerprint string) error { return trustHost(known, address, fingerprint) }))
 	c.OnBitmap = func(rects []bitmap.Rect) { t.paint(c, rects) }
 
 	if err := c.Connect(); err != nil {
