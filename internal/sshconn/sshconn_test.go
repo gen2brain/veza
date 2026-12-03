@@ -127,6 +127,12 @@ func (s *server) serve(conn net.Conn) {
 	}()
 
 	for ch := range chans {
+		if ch.ChannelType() == "direct-tcpip" {
+			go s.forward(ch)
+
+			continue
+		}
+
 		if ch.ChannelType() != "session" {
 			ch.Reject(ssh.UnknownChannelType, "no")
 
@@ -140,6 +146,44 @@ func (s *server) serve(conn net.Conn) {
 
 		go s.session(channel, requests)
 	}
+}
+
+func (s *server) forward(ch ssh.NewChannel) {
+	var target struct {
+		Host       string
+		Port       uint32
+		OriginHost string
+		OriginPort uint32
+	}
+
+	if err := ssh.Unmarshal(ch.ExtraData(), &target); err != nil {
+		ch.Reject(ssh.ConnectionFailed, "bad request")
+
+		return
+	}
+
+	out, err := net.Dial("tcp", net.JoinHostPort(target.Host, fmt.Sprint(target.Port)))
+	if err != nil {
+		ch.Reject(ssh.ConnectionFailed, err.Error())
+
+		return
+	}
+	defer out.Close()
+
+	channel, requests, err := ch.Accept()
+	if err != nil {
+		return
+	}
+	defer channel.Close()
+
+	go ssh.DiscardRequests(requests)
+
+	s.mu.Lock()
+	s.started = append(s.started, fmt.Sprintf("forward %s:%d", target.Host, target.Port))
+	s.mu.Unlock()
+
+	go io.Copy(out, channel)
+	io.Copy(channel, out)
 }
 
 func (s *server) session(channel ssh.Channel, requests <-chan *ssh.Request) {
@@ -487,5 +531,48 @@ func TestCancelAndKeepalive(t *testing.T) {
 
 	if err := c.Keepalive(context.Background(), 20*time.Millisecond); err == nil {
 		t.Error("keepalive on a closed connection gave no error")
+	}
+}
+
+func TestVia(t *testing.T) {
+	first := startServer(t, nil)
+	second := startServer(t, nil)
+
+	jump, _, _ := first.config2(t)
+	jump.Password = func() (string, error) { return "secret", nil }
+	through := dial(t, jump)
+
+	cfg, _, asked := second.config2(t)
+	cfg.Password = func() (string, error) { return "secret", nil }
+	cfg.Via = through
+	c := dial(t, cfg)
+
+	shell, err := c.Shell("vt100", 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shell.Close()
+
+	r := bufio.NewReader(shell)
+	until(t, r, "ready")
+	fmt.Fprint(shell, "through\n")
+	until(t, r, "echo through")
+
+	first.mu.Lock()
+	defer first.mu.Unlock()
+
+	if len(first.started) != 1 || first.started[0] != fmt.Sprintf("forward %s:%d", cfg.Host, cfg.Port) || *asked != 1 {
+		t.Errorf("first server saw %v, host key asked %d times", first.started, *asked)
+	}
+
+	closed := *cfg
+	closed.Via = through
+	through.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, err := Dial(ctx, &closed); err == nil {
+		t.Error("dialed through a closed connection")
 	}
 }

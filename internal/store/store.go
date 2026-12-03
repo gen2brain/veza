@@ -39,7 +39,26 @@ type Settings struct {
 	Host     string `json:"host,omitempty"`
 	Port     int    `json:"port,omitempty"`
 	User     string `json:"user,omitempty"`
+	// Key is a private key file.
+	Key string `json:"key,omitempty"`
+	// Agent is "on" or "off".
+	Agent string `json:"agent,omitempty"`
+	// Password is "keyring" when the password is kept in the keyring under the identifier of this node, or "ask".
+	Password string `json:"password,omitempty"`
+	// Jump is the identifier of the connection to go through, or "none".
+	Jump string `json:"jump,omitempty"`
 }
+
+const (
+	On      = "on"
+	Off     = "off"
+	Keyring = "keyring"
+	Ask     = "ask"
+	None    = "none"
+)
+
+// ErrJump is returned when the jump hosts of a connection cannot be followed.
+var ErrJump = errors.New("store: bad jump host")
 
 // Node is a group or a connection.
 type Node struct {
@@ -302,6 +321,34 @@ func (n *Node) Resolve() Settings {
 		if out.User == "" {
 			out.User = p.User
 		}
+
+		if out.Key == "" {
+			out.Key = p.Key
+		}
+
+		if out.Agent == "" {
+			out.Agent = p.Agent
+		}
+
+		if out.Password == "" {
+			out.Password = p.Password
+		}
+
+		if out.Jump == "" {
+			out.Jump = p.Jump
+		}
+	}
+
+	if out.Agent == "" {
+		out.Agent = On
+	}
+
+	if out.Password == "" {
+		out.Password = Ask
+	}
+
+	if out.Jump == None {
+		out.Jump = ""
 	}
 
 	if out.Protocol == "" {
@@ -324,4 +371,57 @@ func (n *Node) Path() []string {
 	}
 
 	return out
+}
+
+// PasswordOwner returns the node under whose identifier the password of n is kept in the keyring, or nil.
+func (n *Node) PasswordOwner() *Node {
+	for p := n; p != nil; p = p.parent {
+		switch p.Password {
+		case Keyring:
+			return p
+		case Ask:
+			return nil
+		}
+	}
+
+	return nil
+}
+
+// Jumps returns the connections to go through to reach n, the first one to dial first.
+func (s *Store) Jumps(n *Node) ([]*Node, error) {
+	var out []*Node
+
+	seen := map[*Node]bool{n: true}
+
+	for at := n; ; {
+		id := at.Resolve().Jump
+		if id == "" {
+			return out, nil
+		}
+
+		next := s.ids[id]
+		if next == nil || next.Kind != Connection {
+			return nil, fmt.Errorf("%w: the jump host of %q does not exist", ErrJump, at.Name)
+		}
+
+		if seen[next] {
+			return nil, fmt.Errorf("%w: %q is its own jump host", ErrJump, next.Name)
+		}
+
+		if next.Resolve().Protocol != "ssh" {
+			return nil, fmt.Errorf("%w: %q is not an SSH connection", ErrJump, next.Name)
+		}
+
+		seen[next] = true
+		out = append([]*Node{next}, out...)
+		at = next
+	}
+}
+
+// Walk calls f for every node below n, parents first.
+func (n *Node) Walk(f func(*Node)) {
+	for _, c := range n.Children {
+		f(c)
+		c.Walk(f)
+	}
 }

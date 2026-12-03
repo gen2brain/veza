@@ -38,10 +38,10 @@ func TestResolve(t *testing.T) {
 	_, n := sample(t)
 
 	for name, want := range map[string]Settings{
-		"web":    {Protocol: "ssh", Host: "web.example", Port: 22, User: "admin"},
-		"switch": {Protocol: "telnet", Host: "10.0.0.2", Port: 2323, User: "admin"},
-		"win":    {Protocol: "rdp", Host: "win.example", Port: 3389, User: "milan"},
-		"old":    {Protocol: "telnet", Port: 2323, User: "admin"},
+		"web":    {Protocol: "ssh", Host: "web.example", Port: 22, User: "admin", Agent: On, Password: Ask},
+		"switch": {Protocol: "telnet", Host: "10.0.0.2", Port: 2323, User: "admin", Agent: On, Password: Ask},
+		"win":    {Protocol: "rdp", Host: "win.example", Port: 3389, User: "milan", Agent: On, Password: Ask},
+		"old":    {Protocol: "telnet", Port: 2323, User: "admin", Agent: On, Password: Ask},
 	} {
 		if got := n[name].Resolve(); got != want {
 			t.Errorf("%s: %+v, want %+v", name, got, want)
@@ -156,5 +156,64 @@ func TestMoveRemove(t *testing.T) {
 
 	if err := s.Remove(n["lab"]); !errors.Is(err, ErrNotFound) {
 		t.Errorf("removing twice: %v", err)
+	}
+}
+
+func TestAuthAndJumps(t *testing.T) {
+	s, n := sample(t)
+
+	n["lab"].Password = Keyring
+	n["lab"].Key = "/keys/lab"
+	n["lab"].Agent = Off
+	n["old"].Password = Ask
+	n["win"].Password = Keyring
+
+	if got := n["web"].Resolve(); got.Key != "/keys/lab" || got.Agent != Off || got.Password != Keyring {
+		t.Errorf("web: %+v", got)
+	}
+
+	for name, want := range map[string]*Node{"web": n["lab"], "switch": nil, "win": n["win"], "lab": n["lab"]} {
+		if got := n[name].PasswordOwner(); got != want {
+			t.Errorf("password owner of %s: %v", name, got)
+		}
+	}
+
+	bastion := &Node{Kind: Connection, Name: "bastion", Settings: Settings{Host: "bastion.example"}}
+	inner := &Node{Kind: Connection, Name: "inner", Settings: Settings{Host: "inner.example"}}
+	s.Add(s.Root, bastion)
+	s.Add(s.Root, inner)
+
+	inner.Jump = bastion.ID
+	n["lab"].Jump = inner.ID
+	n["switch"].Jump = None
+
+	if got, err := s.Jumps(n["web"]); err != nil || len(got) != 2 || got[0] != bastion || got[1] != inner {
+		t.Errorf("jumps of web: %v, %v", got, err)
+	}
+
+	if got, err := s.Jumps(n["switch"]); err != nil || len(got) != 0 {
+		t.Errorf("jumps of switch: %v, %v", got, err)
+	}
+
+	bastion.Jump = inner.ID
+	if _, err := s.Jumps(n["web"]); !errors.Is(err, ErrJump) {
+		t.Errorf("cycle: %v", err)
+	}
+
+	bastion.Jump = "missing"
+	if _, err := s.Jumps(n["web"]); !errors.Is(err, ErrJump) {
+		t.Errorf("missing jump host: %v", err)
+	}
+
+	bastion.Jump = n["win"].ID
+	if _, err := s.Jumps(n["web"]); !errors.Is(err, ErrJump) {
+		t.Errorf("jump through an RDP connection: %v", err)
+	}
+
+	count := 0
+	s.Root.Walk(func(*Node) { count++ })
+
+	if count != 7 {
+		t.Errorf("walked %d nodes", count)
 	}
 }

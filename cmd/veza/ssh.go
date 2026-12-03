@@ -25,41 +25,59 @@ var defaultKeys = []string{"id_ed25519", "id_ecdsa", "id_rsa"}
 type sshStream struct {
 	*sshconn.Shell
 
-	client *sshconn.Client
-	stop   context.CancelFunc
+	clients []*sshconn.Client
+	stop    context.CancelFunc
 }
 
 func (s *sshStream) Close() error {
 	s.stop()
 	s.Shell.Close()
 
-	return s.client.Close()
+	return closeClients(s.clients)
 }
 
-func openSSH(n *store.Node) {
-	settings := n.Resolve()
+func closeClients(clients []*sshconn.Client) error {
+	var err error
 
-	if settings.Host == "" {
-		iup.MessageError(iup.GetHandle("dlg"), "The connection has no host.")
-
-		return
-	}
-
-	name := settings.User
-	if name == "" {
-		if u, err := user.Current(); err == nil {
-			name = u.Username
+	for i := len(clients) - 1; i >= 0; i-- {
+		if e := clients[i].Close(); e != nil && err == nil {
+			err = e
 		}
 	}
 
-	target := fmt.Sprintf("%s@%s", name, settings.Host)
+	return err
+}
+
+func sshTarget(n *store.Node) (store.Settings, string) {
+	settings := n.Resolve()
+
+	if settings.User == "" {
+		if u, err := user.Current(); err == nil {
+			settings.User = u.Username
+		}
+	}
+
+	return settings, fmt.Sprintf("%s@%s", settings.User, settings.Host)
+}
+
+func sshConfig(n *store.Node, via *sshconn.Client) *sshconn.Config {
+	settings, target := sshTarget(n)
 	home, _ := os.UserHomeDir()
+
+	saved, haveSaved := "", false
+
+	if owner := n.PasswordOwner(); owner != nil {
+		if value, err := savedPassword(owner.ID); err == nil {
+			saved, haveSaved = value, true
+		}
+	}
 
 	cfg := &sshconn.Config{
 		Host:  settings.Host,
 		Port:  settings.Port,
-		User:  name,
-		Agent: true,
+		User:  settings.User,
+		Agent: settings.Agent == store.On,
+		Via:   via,
 		HostKeys: &sshconn.HostKeys{
 			Path:     filepath.Join(home, ".ssh", "known_hosts"),
 			ReadOnly: []string{"/etc/ssh/ssh_known_hosts"},
@@ -73,10 +91,16 @@ func openSSH(n *store.Node) {
 			},
 		},
 		Passphrase: func(file string) ([]byte, error) {
-			return secret("Passphrase", "Passphrase for "+file)
+			return askSecret("Passphrase", "Passphrase for "+file)
 		},
 		Password: func() (string, error) {
-			b, err := secret("Password", "Password for "+target)
+			if haveSaved {
+				haveSaved = false
+
+				return saved, nil
+			}
+
+			b, err := askSecret("Password", "Password for "+target)
 
 			return string(b), err
 		},
@@ -84,6 +108,13 @@ func openSSH(n *store.Node) {
 			answers := make([]string, len(questions))
 
 			for i, q := range questions {
+				if haveSaved && len(questions) == 1 && !echos[i] {
+					haveSaved = false
+					answers[i] = saved
+
+					continue
+				}
+
 				label := q
 				if instruction != "" {
 					label = instruction + "\n" + q
@@ -105,20 +136,56 @@ func openSSH(n *store.Node) {
 		},
 	}
 
-	for _, k := range defaultKeys {
-		if file := filepath.Join(home, ".ssh", k); exists(file) {
-			cfg.Keys = append(cfg.Keys, file)
+	if settings.Key != "" {
+		cfg.Keys = []string{settings.Key}
+	} else {
+		for _, k := range defaultKeys {
+			if file := filepath.Join(home, ".ssh", k); exists(file) {
+				cfg.Keys = append(cfg.Keys, file)
+			}
 		}
 	}
 
+	return cfg
+}
+
+func openSSH(n *store.Node) {
+	if n.Resolve().Host == "" {
+		iup.MessageError(iup.GetHandle("dlg"), "The connection has no host.")
+
+		return
+	}
+
+	jumps, err := connections.Jumps(n)
+	if err != nil {
+		iup.MessageError(iup.GetHandle("dlg"), err.Error())
+
+		return
+	}
+
 	openStream(n.Name, func(ctx context.Context, t *streamTab) (stream, error) {
-		t.print(fmt.Sprintf("Connecting to %s, port %d...\r\n", target, settings.Port))
+		var clients []*sshconn.Client
 
-		cfg.Banner = func(text string) { t.print(crlf(text)) }
+		for _, hop := range append(jumps, n) {
+			settings, target := sshTarget(hop)
+			t.print(fmt.Sprintf("Connecting to %s, port %d...\r\n", target, settings.Port))
 
-		client, err := sshconn.Dial(ctx, cfg)
-		if err != nil {
-			return nil, err
+			var via *sshconn.Client
+			if len(clients) > 0 {
+				via = clients[len(clients)-1]
+			}
+
+			cfg := sshConfig(hop, via)
+			cfg.Banner = func(text string) { t.print(crlf(text)) }
+
+			client, err := sshconn.Dial(ctx, cfg)
+			if err != nil {
+				closeClients(clients)
+
+				return nil, err
+			}
+
+			clients = append(clients, client)
 		}
 
 		size := askMain(func() [2]int {
@@ -127,18 +194,22 @@ func openSSH(n *store.Node) {
 			return [2]int{cols, rows}
 		})
 
-		shell, err := client.Shell(termName, size[0], size[1])
+		last := clients[len(clients)-1]
+
+		shell, err := last.Shell(termName, size[0], size[1])
 		if err != nil {
-			client.Close()
+			closeClients(clients)
 
 			return nil, err
 		}
 
 		alive, stop := context.WithCancel(ctx)
 
-		go client.Keepalive(alive, keepalive)
+		for _, c := range clients {
+			go c.Keepalive(alive, keepalive)
+		}
 
-		return &sshStream{Shell: shell, client: client, stop: stop}, nil
+		return &sshStream{Shell: shell, clients: clients, stop: stop}, nil
 	})
 }
 
@@ -149,7 +220,7 @@ type answer struct {
 
 func (a answer) unpack() (string, bool) { return a.value, a.ok }
 
-func secret(title, label string) ([]byte, error) {
+func askSecret(title, label string) ([]byte, error) {
 	value, ok := askMain(func() answer {
 		v, ok := askText(title, label, true)
 

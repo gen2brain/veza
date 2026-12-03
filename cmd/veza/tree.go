@@ -189,6 +189,16 @@ func deleteNode(n *store.Node) {
 		return
 	}
 
+	if n.Password == store.Keyring {
+		forgetPassword(n.ID)
+	}
+
+	n.Walk(func(c *store.Node) {
+		if c.Password == store.Keyring {
+			forgetPassword(c.ID)
+		}
+	})
+
 	if err := connections.Remove(n); err != nil {
 		iup.MessageError(iup.GetHandle("dlg"), err.Error())
 

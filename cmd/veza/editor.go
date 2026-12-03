@@ -33,16 +33,16 @@ func editNode(n, parent *store.Node) bool {
 	protocol := iup.List().SetAttributes("DROPDOWN=YES, VISIBLEITEMS=8, EXPAND=HORIZONTAL")
 	iup.SetAttributeId(protocol, "", 1, fmt.Sprintf("Inherited (%s)", inherited.Protocol))
 
-	choice := 1
+	selected := 1
 	for i, p := range store.Protocols {
 		iup.SetAttributeId(protocol, "", i+2, p)
 
 		if p == n.Protocol {
-			choice = i + 2
+			selected = i + 2
 		}
 	}
 
-	protocol.SetAttribute("VALUE", choice)
+	protocol.SetAttribute("VALUE", selected)
 
 	host := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.Host)
 	port := iup.Text().SetAttributes("VISIBLECOLUMNS=6, MASK=/d*")
@@ -57,12 +57,64 @@ func editNode(n, parent *store.Node) bool {
 
 	user.SetAttribute("VALUE", n.User)
 
+	key := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.Key)
+	if inherited.Key != "" {
+		key.SetAttribute("CUEBANNER", inherited.Key)
+	} else {
+		key.SetAttribute("CUEBANNER", "the keys in ~/.ssh")
+	}
+
+	browse := iup.Button("...").SetAttributes("PADDING=6x2")
+	browse.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int {
+		if file := chooseFile("Private key"); file != "" {
+			key.SetAttribute("VALUE", file)
+		}
+
+		return iup.DEFAULT
+	}))
+
+	agent := choice(n.Agent, "Inherited ("+inherited.Agent+")", store.On, "Use the agent", store.Off, "Do not use the agent")
+
+	how := inherited.Password
+	if how == store.Keyring {
+		how = "keyring"
+	}
+
+	mode := choice(n.Password, "Inherited ("+how+")", store.Ask, "Ask every time", store.Keyring, "Keep in the keyring")
+
+	password := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL, PASSWORD=YES")
+	if n.Password == store.Keyring {
+		password.SetAttribute("CUEBANNER", "unchanged")
+	}
+
+	jumpIDs := []string{"", store.None}
+	jumpTitles := []string{"Inherited (" + jumpName(inherited.Jump) + ")", "None"}
+
+	connections.Root.Walk(func(c *store.Node) {
+		if c != n && c.Kind == store.Connection && c.Resolve().Protocol == "ssh" {
+			jumpIDs = append(jumpIDs, c.ID)
+			jumpTitles = append(jumpTitles, strings.Join(c.Path(), " / "))
+		}
+	})
+
+	jump := iup.List().SetAttributes("DROPDOWN=YES, VISIBLEITEMS=10, EXPAND=HORIZONTAL")
+
+	for i, title := range jumpTitles {
+		iup.SetAttributeId(jump, "", i+1, title)
+
+		if jumpIDs[i] == n.Jump {
+			jump.SetAttribute("VALUE", i+1)
+		}
+	}
+
 	pairs := []any{"Name", name, "Protocol", protocol}
 	if !group {
 		pairs = append(pairs, "Host", host)
 	}
 
-	pairs = append(pairs, "Port", port, "User", user)
+	pairs = append(pairs, "Port", port, "User", user,
+		"Private key", iup.Hbox(key, browse).SetAttributes("NGAP=4, ALIGNMENT=ACENTER"),
+		"Agent", agent.list, "Password", mode.list, "", password, "Jump host", jump)
 
 	accepted := false
 
@@ -112,9 +164,87 @@ func editNode(n, parent *store.Node) bool {
 
 		n.Port, _ = strconv.Atoi(iup.GetAttribute(port, "VALUE"))
 		n.User = strings.TrimSpace(iup.GetAttribute(user, "VALUE"))
+		n.Key = strings.TrimSpace(iup.GetAttribute(key, "VALUE"))
+		n.Agent = agent.value()
+
+		if v := jump.GetInt("VALUE"); v >= 1 && v <= len(jumpIDs) {
+			n.Jump = jumpIDs[v-1]
+		}
+
+		if n.ID == "" {
+			n.ID = store.NewID()
+		}
+
+		was := n.Password
+		n.Password = mode.value()
+
+		switch typed := iup.GetAttribute(password, "VALUE"); {
+		case n.Password == store.Keyring && typed != "":
+			if err := savePassword(n.ID, typed); err != nil {
+				n.Password = was
+				iup.MessageError(iup.GetHandle("dlg"), "The password was not saved: "+err.Error())
+			}
+		case n.Password == store.Keyring && was != store.Keyring:
+			n.Password = was
+			iup.MessageError(iup.GetHandle("dlg"), "Type the password to keep it in the keyring.")
+		case n.Password != store.Keyring && was == store.Keyring:
+			forgetPassword(n.ID)
+		}
 	}
 
 	iup.Destroy(dlg)
 
 	return accepted
+}
+
+type chooser struct {
+	list   iup.Ihandle
+	values []string
+}
+
+func choice(current string, inherited string, pairs ...string) *chooser {
+	c := &chooser{list: iup.List().SetAttributes("DROPDOWN=YES, VISIBLEITEMS=6, EXPAND=HORIZONTAL"), values: []string{""}}
+	iup.SetAttributeId(c.list, "", 1, inherited)
+	c.list.SetAttribute("VALUE", 1)
+
+	for i := 0; i+1 < len(pairs); i += 2 {
+		c.values = append(c.values, pairs[i])
+		iup.SetAttributeId(c.list, "", len(c.values), pairs[i+1])
+
+		if pairs[i] == current {
+			c.list.SetAttribute("VALUE", len(c.values))
+		}
+	}
+
+	return c
+}
+
+func (c *chooser) value() string {
+	if v := c.list.GetInt("VALUE"); v >= 1 && v <= len(c.values) {
+		return c.values[v-1]
+	}
+
+	return ""
+}
+
+func jumpName(id string) string {
+	if n := connections.Find(id); n != nil {
+		return n.Name
+	}
+
+	return "none"
+}
+
+func chooseFile(title string) string {
+	dlg := iup.FileDlg().SetAttributes("DIALOGTYPE=OPEN").SetAttribute("TITLE", title)
+	iup.SetAttributeHandle(dlg, "PARENTDIALOG", iup.GetHandle("dlg"))
+	defer iup.Destroy(dlg)
+
+	iup.Popup(dlg, iup.CENTERPARENT, iup.CENTERPARENT)
+
+	if dlg.GetInt("STATUS") == -1 {
+		return ""
+	}
+
+	return iup.GetAttribute(dlg, "VALUE")
 }

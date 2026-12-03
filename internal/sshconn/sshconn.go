@@ -38,6 +38,8 @@ type Config struct {
 	Banner func(text string)
 	// HostKeys checks the key of the server.
 	HostKeys *HostKeys
+	// Via is an open connection to dial through.
+	Via *Client
 }
 
 // Client is an open connection.
@@ -125,7 +127,17 @@ func Dial(ctx context.Context, cfg *Config) (*Client, error) {
 
 	address := cfg.address()
 
-	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
+	var (
+		conn net.Conn
+		err  error
+	)
+
+	if cfg.Via != nil {
+		conn, err = cfg.Via.DialContext(ctx, "tcp", address)
+	} else {
+		conn, err = (&net.Dialer{}).DialContext(ctx, "tcp", address)
+	}
+
 	if err != nil {
 		return nil, err
 	}
