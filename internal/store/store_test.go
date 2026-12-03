@@ -351,3 +351,42 @@ func TestAutomation(t *testing.T) {
 		t.Fatalf("own: %v %q %q", rules, before, after)
 	}
 }
+
+func TestMacros(t *testing.T) {
+	macros, err := ParseMacros("uptime => uptime\n\nsudo => sudo -i\npage => q\\c")
+	if err != nil || len(macros) != 3 || macros[1].Text != "sudo -i" || !macros[2].NoEnter || macros[2].Text != "q" {
+		t.Fatalf("macros: %+v, %v", macros, err)
+	}
+
+	again, err := ParseMacros(FormatMacros(macros))
+	if err != nil || !reflect.DeepEqual(again, macros) {
+		t.Errorf("written and read back: %+v, %v", again, err)
+	}
+
+	for _, bad := range []string{"no arrow", " => text", "name => ", "a => x\na => y"} {
+		if _, err := ParseMacros(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+
+	s := New(filepath.Join(t.TempDir(), "c.json"))
+	group := &Node{Kind: Group, Name: "g", Macros: []Macro{{Name: "a", Text: "outer"}, {Name: "b", Text: "kept"}}, Settings: Settings{Cluster: "lab"}}
+	leaf := &Node{Kind: Connection, Name: "c", Macros: []Macro{{Name: "c", Text: "own"}, {Name: "a", Text: "nearer"}}}
+
+	if err := s.Add(s.Root, group); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.Add(group, leaf); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []Macro{{Name: "a", Text: "nearer"}, {Name: "b", Text: "kept"}, {Name: "c", Text: "own"}}
+	if got := leaf.AllMacros(); !reflect.DeepEqual(got, want) {
+		t.Errorf("merged: %+v", got)
+	}
+
+	if got := leaf.Resolve().Cluster; got != "lab" {
+		t.Errorf("cluster: %q", got)
+	}
+}

@@ -1,17 +1,26 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/gen2brain/iup-go/iup"
 
 	"github.com/gen2brain/veza/internal/store"
+	"github.com/gen2brain/veza/internal/subst"
 )
 
 type session struct {
-	title string
-	view  iup.Ihandle
-	close func()
+	title   string
+	view    iup.Ihandle
+	close   func()
+	cluster string
+	typeIn  func(data []byte)
+	macros  []store.Macro
+	lookup  subst.Lookup
 }
 
 var sessions []*session
@@ -107,7 +116,7 @@ func addSession(s *session) {
 		iup.Refresh(iup.GetDialog(tabs))
 	}
 
-	iup.SetAttributeId(tabs, "TABTITLE", pos, short(s.title))
+	iup.SetAttributeId(tabs, "TABTITLE", pos, tabTitle(s))
 	tabs.SetAttribute("VALUEPOS", pos)
 	iup.SetFocus(s.view)
 
@@ -135,10 +144,18 @@ func short(title string) string {
 	return string(r[:titleLimit-1]) + "…"
 }
 
+func tabTitle(s *session) string {
+	if s.cluster != "" {
+		return "[" + s.cluster + "] " + short(s.title)
+	}
+
+	return short(s.title)
+}
+
 func retitle(s *session) {
 	if pos := position(s); pos >= 0 {
 		tabs := iup.GetHandle("tabs")
-		iup.SetAttributeId(tabs, "TABTITLE", pos, short(s.title))
+		iup.SetAttributeId(tabs, "TABTITLE", pos, tabTitle(s))
 		iup.SetAttributeId(tabs, "TABTIP", pos, s.title)
 	}
 }
@@ -189,6 +206,114 @@ func tabReordered(_ iup.Ihandle, from, to int) int {
 	s := sessions[from]
 	sessions = append(sessions[:from], sessions[from+1:]...)
 	sessions = append(sessions[:to], append([]*session{s}, sessions[to:]...)...)
+
+	return iup.DEFAULT
+}
+
+func mirror(from *session, data []byte) {
+	if from.cluster == "" {
+		return
+	}
+
+	for _, o := range sessions {
+		if o != from && o.cluster == from.cluster && o.typeIn != nil {
+			o.typeIn(data)
+		}
+	}
+}
+
+func clusters() []string {
+	var names []string
+
+	for _, s := range sessions {
+		if s.cluster != "" && !slices.Contains(names, s.cluster) {
+			names = append(names, s.cluster)
+		}
+	}
+
+	slices.Sort(names)
+
+	return names
+}
+
+func join(s *session, cluster string) {
+	s.cluster = cluster
+	retitle(s)
+}
+
+func runMacro(s *session, m store.Macro) {
+	text := m.Text
+
+	if s.lookup != nil {
+		expanded, err := subst.Expand(text, s.lookup)
+		if err != nil {
+			if !errors.Is(err, context.Canceled) {
+				iup.MessageError(iup.GetHandle("dlg"), err.Error())
+			}
+
+			return
+		}
+
+		text = expanded
+	}
+
+	if !m.NoEnter {
+		text += "\r"
+	}
+
+	s.typeIn([]byte(text))
+	mirror(s, []byte(text))
+}
+
+func tabMenu(_ iup.Ihandle, pos int) int {
+	if pos < 0 || pos >= len(sessions) {
+		return iup.DEFAULT
+	}
+
+	s := sessions[pos]
+
+	var entries []iup.Ihandle
+
+	if s.typeIn != nil {
+		if len(s.macros) > 0 {
+			var macros []iup.Ihandle
+			for _, m := range s.macros {
+				macros = append(macros, item(m.Name, func() { runMacro(s, m) }))
+			}
+
+			entries = append(entries, iup.Submenu("Send", iup.Menu(macros...)))
+		}
+
+		none := item("None", func() { join(s, "") })
+		if s.cluster == "" {
+			none.SetAttribute("VALUE", "ON")
+		}
+
+		choices := []iup.Ihandle{none}
+
+		for _, name := range clusters() {
+			it := item(name, func() { join(s, name) })
+			if name == s.cluster {
+				it.SetAttribute("VALUE", "ON")
+			}
+
+			choices = append(choices, it)
+		}
+
+		choices = append(choices, iup.Separator(), item("New cluster...", func() {
+			if name, ok := askText("Cluster", "Sessions of a cluster receive what is typed into any of them.", false); ok && strings.TrimSpace(name) != "" {
+				join(s, strings.TrimSpace(name))
+			}
+		}))
+
+		entries = append(entries, iup.Submenu("Cluster", iup.Menu(choices...)), iup.Separator())
+	}
+
+	entries = append(entries, item("Close", func() { closeSession(s) }))
+
+	menu := iup.Menu(entries...)
+	iup.Popup(menu, iup.MOUSEPOS, iup.MOUSEPOS)
+	iup.Destroy(menu)
 
 	return iup.DEFAULT
 }

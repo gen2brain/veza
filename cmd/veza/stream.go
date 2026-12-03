@@ -15,6 +15,8 @@ import (
 
 	"github.com/gen2brain/veza/internal/expect"
 	"github.com/gen2brain/veza/internal/sshconn"
+	"github.com/gen2brain/veza/internal/store"
+	"github.com/gen2brain/veza/internal/subst"
 	"github.com/gen2brain/veza/internal/termlog"
 )
 
@@ -49,6 +51,9 @@ type streamTab struct {
 type streamOptions struct {
 	reconnect bool
 	logFile   string
+	cluster   string
+	macros    []store.Macro
+	lookup    subst.Lookup
 	automation
 }
 
@@ -66,6 +71,15 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 	t := &streamTab{session: &session{title: title, view: term}, term: term, cancel: cancel, input: make(chan func(stream), inputQueue), wake: make(chan struct{}, 1)}
 	t.room = sync.NewCond(&t.mu)
 	t.close = t.stop
+	t.cluster = options.cluster
+	t.macros = options.macros
+	t.lookup = options.lookup
+	t.typeIn = func(data []byte) {
+		if t.connected.Load() {
+			data = bytes.Clone(data)
+			t.send(func(s stream) { s.Write(data) })
+		}
+	}
 
 	term.SetCallback("INPUT_CB", iup.TerminalInputFunc(func(_ iup.Ihandle, data []byte) int {
 		if !t.connected.Load() {
@@ -79,8 +93,8 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 			return iup.DEFAULT
 		}
 
-		data = bytes.Clone(data)
-		t.send(func(s stream) { s.Write(data) })
+		t.typeIn(data)
+		mirror(t.session, data)
 
 		return iup.DEFAULT
 	}))

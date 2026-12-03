@@ -126,6 +126,13 @@ func editNode(n, parent *store.Node) bool {
 	reconnect := choice(n.Reconnect, "Inherited ("+inherited.Reconnect+")", store.On, "Reconnect by itself", store.Off, "Wait for Enter")
 	logging := choice(n.Log, "Inherited ("+inherited.Log+")", store.On, "Write the session to a file", store.Off, "No log")
 
+	cluster := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.Cluster)
+	cluster.SetAttribute("CUEBANNER", inherited.Cluster)
+	cluster.SetAttribute("TIP", "Sessions with the same cluster name receive what is typed into any of them.")
+
+	macros := iup.Text().SetAttributes("MULTILINE=YES, VISIBLECOLUMNS=36, VISIBLELINES=6, EXPAND=YES, FONTFACE=Monospace")
+	macros.SetAttribute("VALUE", store.FormatMacros(n.Macros))
+
 	before := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.Before)
 	after := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.After)
 	rules := iup.Text().SetAttributes("MULTILINE=YES, VISIBLECOLUMNS=36, VISIBLELINES=5, EXPAND=YES, FONTFACE=Monospace")
@@ -155,7 +162,7 @@ func editNode(n, parent *store.Node) bool {
 			frame("Route", "Jump host", jump, "Old devices", legacy.list),
 		).SetAttributes("GAP=10")},
 		{"Session", "What happens while it runs.", iup.Vbox(
-			frame("Session", "When it drops", reconnect.list, "Session log", logging.list),
+			frame("Session", "When it drops", reconnect.list, "Session log", logging.list, "Cluster", cluster),
 		).SetAttributes("GAP=10")},
 	}
 
@@ -185,6 +192,19 @@ func editNode(n, parent *store.Node) bool {
 		rules,
 		hint(rulesHint),
 		frame("Local commands", "Run before", before, "Run after", after),
+	).SetAttributes("GAP=8")})
+
+	macrosHint := "One per line: name => text to type. They are in the menu of the session tab.\n" +
+		"The text takes the same variables as Expect; end it with \\c to leave out Enter."
+	if parent != nil {
+		if count := len(parent.AllMacros()); count > 0 {
+			macrosHint += fmt.Sprintf("\nThe %d macros of the group are added to these.", count)
+		}
+	}
+
+	pages = append(pages, page{"Macros", "Texts typed into the session on request.", iup.Vbox(
+		macros,
+		hint(macrosHint),
 	).SetAttributes("GAP=8")})
 
 	accepted := false
@@ -222,6 +242,13 @@ func editNode(n, parent *store.Node) bool {
 		if _, err := store.ParseExpect(iup.GetAttribute(rules, "VALUE")); err != nil {
 			iup.MessageError(iup.GetDialog(name), "An Expect rule is written as: pattern => text to type. "+err.Error())
 			iup.SetFocus(rules)
+
+			return iup.DEFAULT
+		}
+
+		if _, err := store.ParseMacros(iup.GetAttribute(macros, "VALUE")); err != nil {
+			iup.MessageError(iup.GetDialog(name), "A macro is written as: name => text to type, each name once.")
+			iup.SetFocus(macros)
 
 			return iup.DEFAULT
 		}
@@ -265,6 +292,8 @@ func editNode(n, parent *store.Node) bool {
 			n.Forwards, _ = store.ParseForwards(iup.GetAttribute(forwards, "VALUE"))
 		}
 
+		n.Cluster = strings.TrimSpace(iup.GetAttribute(cluster, "VALUE"))
+		n.Macros, _ = store.ParseMacros(iup.GetAttribute(macros, "VALUE"))
 		n.Expect, _ = store.ParseExpect(iup.GetAttribute(rules, "VALUE"))
 		n.Before = strings.TrimSpace(iup.GetAttribute(before, "VALUE"))
 		n.After = strings.TrimSpace(iup.GetAttribute(after, "VALUE"))

@@ -55,6 +55,8 @@ type Settings struct {
 	Reconnect string `json:"reconnect,omitempty"`
 	// Log is "on" to write the session to a file, or "off".
 	Log string `json:"log,omitempty"`
+	// Cluster names the set of sessions that receive what is typed into any of them.
+	Cluster string `json:"cluster,omitempty"`
 }
 
 const (
@@ -81,6 +83,8 @@ type Node struct {
 	// Before is a local command run before connecting, After one run when the session has ended.
 	Before string `json:"before,omitempty"`
 	After  string `json:"after,omitempty"`
+	// Macros are texts typed into the session on request.
+	Macros []Macro `json:"macros,omitempty"`
 
 	Settings
 
@@ -388,6 +392,10 @@ func (n *Node) Inherit() Settings {
 
 		if out.Log == "" {
 			out.Log = p.Log
+		}
+
+		if out.Cluster == "" {
+			out.Cluster = p.Cluster
 		}
 	}
 

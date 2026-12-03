@@ -290,7 +290,8 @@ func startForwards(ctx context.Context, t *streamTab, c *sshconn.Client, list []
 
 func sessionOptions(n *store.Node, host string, port int, userName string) (streamOptions, error) {
 	resolved := n.Resolve()
-	options := streamOptions{reconnect: resolved.Reconnect == store.On}
+	options := streamOptions{reconnect: resolved.Reconnect == store.On, cluster: resolved.Cluster, macros: n.AllMacros(),
+		lookup: variables(n, host, port, userName)}
 
 	var err error
 	if options.automation, err = automate(n, host, port, userName); err != nil {

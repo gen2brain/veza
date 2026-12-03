@@ -24,6 +24,7 @@ func mainDialog() iup.Ihandle {
 
 	tabs := iup.Tabs().SetAttributes("EXPAND=YES, SHOWCLOSE=YES, ALLOWREORDER=YES").SetHandle("tabs")
 	tabs.SetCallback("TABCLOSE_CB", iup.TabCloseFunc(tabClosed))
+	tabs.SetCallback("RIGHTCLICK_CB", iup.RightClickFunc(tabMenu))
 	tabs.SetCallback("REORDER_CB", iup.ReorderFunc(tabReordered))
 	tabs.SetCallback("TABCHANGE_CB", iup.TabChangeFunc(func(_, current, _ iup.Ihandle) int {
 		iup.SetFocus(current)
