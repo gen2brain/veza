@@ -160,6 +160,10 @@ func openVNC(n *store.Node) {
 
 	addSession(t.session)
 
+	t.onResize(func() {}, func(width, height int) {
+		t.input(func(c *rfb.Conn) { c.SetSize(width, height) })
+	})
+
 	known := filepath.Join(iup.GetGlobal("CONFIGDIR"), appName, "vnc_hosts.json")
 
 	go t.run(ctx, n, hops, known, address, userName)
@@ -242,6 +246,8 @@ func (t *vncTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 
 	t.show()
 
+	fitted := false
+
 	for {
 		ev, err := c.Receive()
 		if err != nil {
@@ -263,6 +269,18 @@ func (t *vncTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 			}
 
 			t.present()
+
+			if !fitted {
+				fitted = true
+
+				if size := askMain(func() [2]int {
+					w, h := t.wanted()
+
+					return [2]int{w, h}
+				}); size[0] > 1 && size[1] > 1 {
+					c.SetSize(size[0], size[1])
+				}
+			}
 		case rfb.ResizeEvent:
 			t.mark(image.Rect(0, 0, ev.Width, ev.Height))
 			onMain(func() { iup.Update(t.canvas) })
