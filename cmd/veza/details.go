@@ -73,11 +73,11 @@ func showDetails(s *session) {
 	grid := iup.GridBox(cells...).SetAttributes("ORIENTATION=HORIZONTAL, NUMDIV=2, GAPLIN=6, GAPCOL=14, SIZECOL=-1, SIZELIN=-1")
 
 	detailsPopover = iup.Popover(iup.Vbox(grid).SetAttributes("NMARGIN=14x12"))
-	_, _, height := iup.GetInt2(s.view, "RASTERSIZE")
+	_, _, height := iup.GetInt2(s.focus, "RASTERSIZE")
 
 	detailsPopover.SetAttributes("PLACEMENT=BOTTOMLEFT, AUTOHIDE=YES, ARROW=NO")
 	detailsPopover.SetAttribute("OFFSETX", 12)
 	detailsPopover.SetAttribute("OFFSETY", 12-height)
-	iup.SetAttributeHandle(detailsPopover, "ANCHOR", s.view)
+	iup.SetAttributeHandle(detailsPopover, "ANCHOR", s.focus)
 	detailsPopover.SetAttribute("VISIBLE", "YES")
 }

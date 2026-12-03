@@ -35,6 +35,9 @@ type filePane struct {
 	stop   context.CancelFunc
 	follow iup.Ihandle
 	open   func(target string)
+	say    func(text string)
+	host   string
+	pinned bool
 }
 
 func (p *filePane) shut() {
@@ -42,8 +45,18 @@ func (p *filePane) shut() {
 	p.files.Close()
 }
 
-func (p *filePane) track(dir string) {
-	if isOn(p.follow) {
+func (p *filePane) track(dir, host string) {
+	if !p.pinned {
+		p.host, p.pinned = host, true
+	}
+
+	switch {
+	case !isOn(p.follow):
+	case host != p.host && host == "":
+		p.say("Not following: the shell is on this computer")
+	case host != p.host:
+		p.say("Not following: the shell is on " + host)
+	default:
 		p.open(dir)
 	}
 }
@@ -89,6 +102,7 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 	)
 
 	say := func(text string) { status.SetAttribute("TITLE", text) }
+	p.say = say
 	announce := func(text string) {
 		if settings.Notify && focused == 0 {
 			notify(title, text, nil, nil)
@@ -352,7 +366,7 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 		return iup.CONTINUE
 	}))
 
-	p.follow = iup.Toggle("Follow").SetAttribute("TIP", "Show the folder the terminal is in; the remote shell has to report it (OSC 7)")
+	p.follow = iup.Toggle("Follow").SetAttribute("TIP", "Show the folder the terminal is in, when the shell reports it")
 
 	top := iup.Hbox(
 		where,
@@ -404,6 +418,10 @@ func (t *streamTab) toggleFiles() {
 	}
 
 	pane, err := newFilePane(t.title, client, iup.GetAttribute(t.term, "CURRENTDIR"), closePane)
+	if err == nil && iup.GetAttribute(t.term, "CURRENTDIR") != "" {
+		pane.host, pane.pinned = iup.GetAttribute(t.term, "CURRENTHOST"), true
+	}
+
 	if err != nil {
 		iup.MessageError(iup.GetHandle("dlg"), "The host does not offer file transfer: "+err.Error())
 

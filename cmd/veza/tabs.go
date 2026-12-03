@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
 	"github.com/gen2brain/iup-go/iup"
 
@@ -104,6 +106,20 @@ func openShell(title, command string, n *store.Node) {
 
 	s := &session{name: title, view: term, icon: "prompt", node: n}
 	s.compose()
+	s.typeIn = func(data []byte) {
+		if len(data) > 0 {
+			term.SetAttribute("INPUTDATASIZE", len(data))
+			term.SetAttribute("INPUTDATA", uintptr(unsafe.Pointer(&data[0])))
+			runtime.KeepAlive(data)
+		}
+	}
+
+	if n != nil {
+		s.macros = allMacros(n)
+		s.cluster = n.Resolve().Cluster
+	} else {
+		s.macros, _ = store.ParseMacros(settings.Macros)
+	}
 	s.since.Store(time.Now().Unix())
 	s.facts = func() [][2]string {
 		rows := [][2]string{{"Kind", "Local shell"}}

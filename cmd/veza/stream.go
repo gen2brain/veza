@@ -129,7 +129,7 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 
 		term.SetCallback("DIRCHANGED_CB", iup.TerminalDirChangedFunc(func(_ iup.Ihandle, dir string) int {
 			if t.pane != nil {
-				t.pane.track(dir)
+				t.pane.track(dir, iup.GetAttribute(term, "CURRENTHOST"))
 			}
 
 			return iup.DEFAULT
@@ -174,7 +174,11 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 		}
 
 		t.typeIn(data)
-		mirror(t.session, data)
+
+		switch iup.GetAttribute(term, "INPUTSOURCE") {
+		case "KEY", "PASTE":
+			mirror(t.session, data)
+		}
 
 		return iup.DEFAULT
 	}))
