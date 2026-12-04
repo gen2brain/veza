@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -27,6 +28,26 @@ func size(n int64) string {
 	}
 
 	return fmt.Sprintf("%d B", n)
+}
+
+func transferText(name string, done, total int64, spent time.Duration) string {
+	if total <= 0 {
+		return name + ", " + size(done)
+	}
+
+	text := fmt.Sprintf("%d%%, %s of %s", min(done*100/total, 100), size(done), size(total))
+
+	if spent >= time.Second && done > 0 {
+		rate := float64(done) / spent.Seconds()
+		left := time.Duration(float64(max(total-done, 0)) / rate * float64(time.Second))
+		text += fmt.Sprintf(", %s/s, %s left", size(int64(rate)), elapsed(left.Round(time.Second)))
+	}
+
+	return text
+}
+
+func countText(name string, done, total int64, _ time.Duration) string {
+	return fmt.Sprintf("%s, %d of %d", name, done, total)
 }
 
 func itemCount(shown, hidden int) string {
@@ -174,7 +195,23 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 		busy, hidden bool
 		sortColumn   = 1
 		descending   bool
+		reading      int
+		stopJob      context.CancelFunc
 	)
+
+	bar := iup.ProgressBar().SetAttributes("EXPAND=HORIZONTAL")
+	stopButton := button("Cancel", func() {
+		if stopJob != nil {
+			stopJob()
+		}
+	}).SetAttribute("TIP", "Stop the transfer")
+	progress := iup.Hbox(bar, stopButton).SetAttributes("NGAP=6, ALIGNMENT=ACENTER, VISIBLE=NO, FLOATING=YES")
+
+	showProgress := func(on bool) {
+		progress.SetAttribute("VISIBLE", yesNo(on))
+		progress.SetAttribute("FLOATING", yesNo(!on))
+		iup.Refresh(progress)
+	}
 
 	arrange := func(keep map[string]bool) {
 		entries = entries[:0]
@@ -200,7 +237,14 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 		table.SetAttribute("REDRAW", "YES")
 	}
 
-	say := func(text string) { status.SetAttribute("TITLE", text) }
+	say := func(text string) {
+		lines := strings.Count(iup.GetAttribute(status, "TITLE"), "\n")
+		status.SetAttribute("TITLE", text)
+
+		if strings.Count(text, "\n") != lines {
+			iup.Refresh(status)
+		}
+	}
 	p.say = say
 	announce := func(text string) {
 		if settings.Notify && focused == 0 {
@@ -208,24 +252,43 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 		}
 	}
 
-	p.open = func(target string) {
-		if busy {
-			return
+	load := func(target, after string) {
+		reading++
+		mine := reading
+
+		if !busy && after == "" {
+			say("Reading " + target + "...")
 		}
 
-		found, err := files.ReadDir(target)
-		if err != nil {
-			say(err.Error())
+		go func() {
+			found, err := files.ReadDir(target)
 
-			return
-		}
+			onMain(func() {
+				if ctx.Err() != nil || mine != reading {
+					return
+				}
 
-		dir, all = target, found
-		where.SetAttribute("VALUE", dir)
-		arrange(nil)
+				if err != nil {
+					say(err.Error())
 
-		say(itemCount(len(entries), len(all)-len(entries)))
+					return
+				}
+
+				dir, all = target, found
+				where.SetAttribute("VALUE", dir)
+				arrange(nil)
+
+				switch {
+				case after != "":
+					say(after)
+				case !busy:
+					say(itemCount(len(entries), len(all)-len(entries)))
+				}
+			})
+		}()
 	}
+
+	p.open = func(target string) { load(target, "") }
 
 	chosen := func() []os.FileInfo {
 		var out []os.FileInfo
@@ -247,52 +310,80 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 		return nil
 	}
 
-	run := func(what string, work func(progress func(name string, done int64)) error) {
+	run := func(what string, total func(context.Context) (int64, error), describe func(name string, done, total int64, spent time.Duration) string,
+		work func(context.Context, func(name string, done int64)) error) {
 		if busy {
-			say("A transfer is running; wait for it to finish.")
+			say("A transfer is running; wait for it to finish or cancel it.")
 
 			return
 		}
 
-		busy = true
+		job, cancel := context.WithCancel(ctx)
+		busy, stopJob = true, cancel
+
+		bar.SetAttribute("VALUE", 0)
+		showProgress(true)
 		say(what + "...")
 
 		go func() {
+			size := int64(-1)
+			if total != nil {
+				if n, err := total(job); err == nil {
+					size = n
+				}
+			}
+
+			start := time.Now()
+
 			var last time.Time
 
-			err := work(func(name string, done int64) {
+			err := work(job, func(name string, done int64) {
 				if time.Since(last) < 200*time.Millisecond {
 					return
 				}
 
 				last = time.Now()
+				text := describe(name, done, size, time.Since(start))
 
 				onMain(func() {
-					if ctx.Err() == nil {
-						say(fmt.Sprintf("%s: %s, %s", what, name, size(done)))
+					if job.Err() != nil {
+						return
+					}
+
+					say(what + "\n" + text)
+
+					if size > 0 {
+						bar.SetAttribute("VALUE", min(float64(done)/float64(size), 1))
 					}
 				})
 			})
 
 			onMain(func() {
+				cancel()
+
 				if ctx.Err() != nil {
 					return
 				}
 
-				busy = false
+				busy, stopJob = false, nil
+				showProgress(false)
 
-				if err != nil {
-					say(what + " failed: " + err.Error())
+				switch {
+				case errors.Is(err, context.Canceled):
+					load(dir, what+" stopped")
+				case err != nil:
+					load(dir, what+" failed: "+err.Error())
 					announce(what + " failed: " + err.Error())
-
-					return
+				default:
+					load(dir, what+" finished")
+					announce(what + " finished")
 				}
-
-				p.open(dir)
-				say(what + " finished")
-				announce(what + " finished")
 			})
 		}()
+	}
+
+	transfer := func(what string, total func(context.Context) (int64, error), work func(context.Context, func(string, int64)) error) {
+		run(what, total, transferText, work)
 	}
 
 	download := func() {
@@ -309,11 +400,35 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 				return
 			}
 
-			run(fmt.Sprintf("Download of %d items", len(list)), func(progress func(string, int64)) error {
+			here := dir
+
+			transfer(fmt.Sprintf("Download of %d items", len(list)), func(job context.Context) (int64, error) {
+				var sum int64
+
 				for _, e := range list {
-					if err := sshconn.Download(ctx, files, path.Join(dir, e.Name()), filepath.Join(into, e.Name()), progress); err != nil {
+					n, err := sshconn.RemoteSize(job, files, path.Join(here, e.Name()))
+					if err != nil {
+						return 0, err
+					}
+
+					sum += n
+				}
+
+				return sum, nil
+			}, func(job context.Context, progress func(string, int64)) error {
+				var base int64
+
+				for _, e := range list {
+					var last int64
+
+					if err := sshconn.Download(job, files, path.Join(here, e.Name()), filepath.Join(into, e.Name()), func(name string, done int64) {
+						last = done
+						progress(name, base+done)
+					}); err != nil {
 						return err
 					}
+
+					base += last
 				}
 
 				return nil
@@ -349,8 +464,10 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 
 		remote := path.Join(dir, e.Name())
 
-		run("Download of "+e.Name(), func(progress func(string, int64)) error {
-			return sshconn.Download(ctx, files, remote, local, progress)
+		transfer("Download of "+e.Name(), func(job context.Context) (int64, error) {
+			return sshconn.RemoteSize(job, files, remote)
+		}, func(job context.Context, progress func(string, int64)) error {
+			return sshconn.Download(job, files, remote, local, progress)
 		})
 	}
 
@@ -361,14 +478,25 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 
 		remote := path.Join(dir, filepath.Base(local))
 
-		if _, err := files.Stat(remote); err == nil &&
-			iup.Alarm("Upload", filepath.Base(local)+" is already there. Replace it?", "Cancel", "Replace", "") != 2 {
-			return
-		}
+		go func() {
+			_, err := files.Stat(remote)
 
-		run("Upload of "+filepath.Base(local), func(progress func(string, int64)) error {
-			return sshconn.Upload(ctx, files, local, remote, progress)
-		})
+			onMain(func() {
+				if ctx.Err() != nil {
+					return
+				}
+
+				if err == nil && iup.Alarm("Upload", filepath.Base(local)+" is already there. Replace it?", "Cancel", "Replace", "") != 2 {
+					return
+				}
+
+				transfer("Upload of "+filepath.Base(local), func(context.Context) (int64, error) {
+					return sshconn.LocalSize(local)
+				}, func(job context.Context, progress func(string, int64)) error {
+					return sshconn.Upload(job, files, local, remote, progress)
+				})
+			})
+		}()
 	}
 
 	remove := func() {
@@ -393,15 +521,20 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 			return
 		}
 
-		run("Deleting "+what, func(func(string, int64)) error {
-			for _, e := range list {
-				if err := sshconn.Remove(files, path.Join(dir, e.Name())); err != nil {
-					return err
-				}
-			}
+		here := dir
 
-			return nil
-		})
+		run("Deleting "+what, func(context.Context) (int64, error) { return int64(len(list)), nil }, countText,
+			func(job context.Context, progress func(string, int64)) error {
+				for i, e := range list {
+					if err := sshconn.Remove(job, files, path.Join(here, e.Name())); err != nil {
+						return err
+					}
+
+					progress(e.Name(), int64(i+1))
+				}
+
+				return nil
+			})
 	}
 
 	folder := func() {
@@ -410,13 +543,25 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 			return
 		}
 
-		if err := files.Mkdir(path.Join(dir, strings.TrimSpace(name))); err != nil {
-			say(err.Error())
+		here := dir
 
-			return
-		}
+		go func() {
+			err := files.Mkdir(path.Join(here, strings.TrimSpace(name)))
 
-		p.open(dir)
+			onMain(func() {
+				if ctx.Err() != nil {
+					return
+				}
+
+				if err != nil {
+					say(err.Error())
+
+					return
+				}
+
+				p.open(here)
+			})
+		}()
 	}
 
 	rename := func() {
@@ -430,13 +575,25 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 			return
 		}
 
-		if err := files.Rename(path.Join(dir, e.Name()), path.Join(dir, name)); err != nil {
-			say(err.Error())
+		here := dir
 
-			return
-		}
+		go func() {
+			err := files.Rename(path.Join(here, e.Name()), path.Join(here, name))
 
-		p.open(dir)
+			onMain(func() {
+				if ctx.Err() != nil {
+					return
+				}
+
+				if err != nil {
+					say(err.Error())
+
+					return
+				}
+
+				p.open(here)
+			})
+		}()
 	}
 
 	names := func() map[string]bool {
@@ -568,14 +725,14 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 		button("Up", func() { p.open(path.Dir(dir)) }).SetAttribute("TIP", "The folder that contains this one"),
 	).SetAttributes("NGAP=4, ALIGNMENT=ACENTER")
 
-	bar := iup.Hbox(
+	actionBar := iup.Hbox(
 		button("Actions", actions).SetAttribute("TIP", "Download, upload, new folder, rename, delete, hidden files (also a right click in the list)"),
 		p.follow,
 		iup.Fill(),
 		button("Close", closed).SetAttribute("TIP", "Close the file pane; a running transfer is stopped"),
 	).SetAttributes("NGAP=6, ALIGNMENT=ACENTER")
 
-	p.box = iup.Vbox(top, bar, table, status).SetAttributes("NMARGIN=6x6, NGAP=6")
+	p.box = iup.Vbox(top, actionBar, table, progress, status).SetAttributes("NMARGIN=6x6, NGAP=6")
 	p.open(dir)
 
 	return p, nil

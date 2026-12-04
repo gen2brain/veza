@@ -749,3 +749,27 @@ func TestRoughly(t *testing.T) {
 		}
 	}
 }
+
+func TestTransferText(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		done, total int64
+		spent       time.Duration
+		want        string
+	}{
+		{"a.iso", 3 << 20, -1, time.Second, "a.iso, 3.0 MB"},
+		{"a.iso", 0, 10 << 20, 0, "0%, 0 B of 10.0 MB"},
+		{"a.iso", 5 << 20, 10 << 20, 500 * time.Millisecond, "50%, 5.0 MB of 10.0 MB"},
+		{"a.iso", 5 << 20, 10 << 20, 5 * time.Second, "50%, 5.0 MB of 10.0 MB, 1.0 MB/s, 5 s left"},
+		{"a.iso", 1 << 20, 100 << 20, 10 * time.Second, "1%, 1.0 MB of 100.0 MB, 102.4 kB/s, 16 min 30 s left"},
+		{"a.iso", 12 << 20, 10 << 20, 4 * time.Second, "100%, 12.0 MB of 10.0 MB, 3.0 MB/s, 0 s left"},
+	} {
+		if got := transferText(c.name, c.done, c.total, c.spent); got != c.want {
+			t.Errorf("%d of %d after %v: %q, want %q", c.done, c.total, c.spent, got, c.want)
+		}
+	}
+
+	if got := countText("logs", 2, 5, 0); got != "logs, 2 of 5" {
+		t.Errorf("count: %q", got)
+	}
+}
