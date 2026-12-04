@@ -116,7 +116,11 @@ func TestMatchPattern(t *testing.T) {
 }
 
 func TestIncludeAndErrors(t *testing.T) {
-	dir := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	dir := filepath.Join(home, ".ssh")
 
 	os.MkdirAll(filepath.Join(dir, "conf.d"), 0o700)
 	os.WriteFile(filepath.Join(dir, "config"), []byte("Include conf.d/*.conf missing.conf\nHost inner\n    Include inner.conf\nHost *\n    User last\n"), 0o600)
@@ -147,6 +151,13 @@ func TestIncludeAndErrors(t *testing.T) {
 
 	if o := c.Lookup("other", ""); o.Get("port") != "" {
 		t.Errorf("a Host inside an Include of another Host applied: %v", o.values)
+	}
+
+	elsewhere := filepath.Join(t.TempDir(), "config")
+	os.WriteFile(elsewhere, []byte("Include conf.d/a.conf\nHost gamma\n    HostName 10.0.0.3\n"), 0o600)
+
+	if e, err := Load(elsewhere); err != nil || !reflect.DeepEqual(e.Hosts(), []string{"alpha", "gamma"}) {
+		t.Errorf("a relative Include of a file outside ~/.ssh: %v, %v", e, err)
 	}
 
 	if empty, err := Load(filepath.Join(dir, "none")); err != nil || len(empty.Hosts()) != 0 {

@@ -7,10 +7,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/gen2brain/veza/internal/sshconfig"
 	"github.com/gen2brain/veza/internal/store"
 )
 
@@ -193,4 +195,139 @@ func Remmina(dir string) ([]*store.Node, error) {
 	}
 
 	return root.Children, nil
+}
+
+func sshSwitch(value string) string {
+	switch strings.ToLower(value) {
+	case "yes":
+		return store.On
+	case "no":
+		return store.Off
+	}
+
+	return ""
+}
+
+// SSHConfig reads the hosts of an OpenSSH client configuration file with the values ssh would use for them.
+func SSHConfig(path string) ([]*store.Node, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, err
+	}
+
+	c, err := sshconfig.Load(path)
+	if err != nil {
+		return nil, err
+	}
+
+	var out []*store.Node
+
+	byAlias := map[string]*store.Node{}
+	jumps := map[*store.Node][]string{}
+
+	for _, alias := range c.Hosts() {
+		o := c.Lookup(alias, "")
+
+		n := &store.Node{ID: store.NewID(), Kind: store.Connection, Name: alias}
+		n.Protocol = "ssh"
+		n.Host = sshconfig.HostName(o)
+		n.User = o.Get("user")
+		n.ForwardAgent = sshSwitch(o.Get("forwardagent"))
+		n.ForwardX11 = sshSwitch(o.Get("forwardx11"))
+
+		if port, _ := strconv.Atoi(o.Get("port")); port > 0 && port < 65536 && port != store.DefaultPort("ssh") {
+			n.Port = port
+		}
+
+		for _, file := range o.All("identityfile") {
+			if file = c.Expand(file, o); file != "" {
+				if _, err := os.Stat(file); err == nil {
+					n.Key = file
+
+					break
+				}
+			}
+		}
+
+		for kind, key := range map[string]string{"L": "localforward", "R": "remoteforward", "D": "dynamicforward"} {
+			for _, value := range o.All(key) {
+				if f, err := store.ParseForward(kind + " " + strings.Join(strings.Fields(value), ":")); err == nil {
+					n.Forwards = append(n.Forwards, f)
+				}
+			}
+		}
+
+		if jump := o.Get("proxyjump"); jump != "" && !strings.EqualFold(jump, store.None) {
+			jumps[n] = strings.Split(jump, ",")
+		}
+
+		byAlias[alias] = n
+		out = append(out, n)
+	}
+
+	hops := map[string]*store.Node{}
+
+	resolve := func(chain []string) *store.Node {
+		var previous *store.Node
+
+		for i, spec := range chain {
+			spec = strings.TrimSpace(spec)
+
+			key := spec + "\x00"
+			if previous != nil {
+				key += previous.ID
+			}
+
+			if hop, ok := hops[key]; ok {
+				previous = hop
+
+				continue
+			}
+
+			alias, known := byAlias[spec]
+
+			hop := alias
+			if !known || !slices.Equal(jumps[alias], chain[:i]) {
+				hop = &store.Node{ID: store.NewID(), Kind: store.Connection, Name: spec}
+
+				if known {
+					hop.Settings = alias.Settings
+					hop.Jump = ""
+				} else {
+					hop.Protocol = "ssh"
+					hop.Host = spec
+
+					if user, rest, found := strings.Cut(spec, "@"); found {
+						hop.User, hop.Host = user, rest
+					}
+
+					hop.Host, hop.Port = hostPort(hop.Host)
+					if hop.Port == store.DefaultPort("ssh") {
+						hop.Port = 0
+					}
+				}
+
+				if previous != nil {
+					hop.Name += " via " + previous.Name
+					hop.Jump = previous.ID
+				}
+
+				out = append(out, hop)
+			}
+
+			hops[key] = hop
+			previous = hop
+		}
+
+		return previous
+	}
+
+	for _, n := range slices.Clone(out) {
+		if chain := jumps[n]; len(chain) > 0 {
+			if last := resolve(chain); last != nil && last != n {
+				n.Jump = last.ID
+			}
+		}
+	}
+
+	return out, nil
 }

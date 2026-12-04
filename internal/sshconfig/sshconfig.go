@@ -77,9 +77,12 @@ func Load(path string) (*Config, error) {
 		c.home = home
 	}
 
-	seen := map[string]bool{}
+	dir := filepath.Dir(path)
+	if c.home != "" {
+		dir = filepath.Join(c.home, ".ssh")
+	}
 
-	err := c.read(path, filepath.Dir(path), nil, 0, seen)
+	err := c.read(path, dir, nil, 0, map[string]bool{})
 	if errors.Is(err, os.ErrNotExist) {
 		return c, nil
 	}

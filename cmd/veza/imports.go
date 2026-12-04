@@ -85,23 +85,10 @@ func importMenu() iup.Ihandle {
 		item("Remmina profiles", func() {
 			importInto("Remmina", remmina, func() ([]*store.Node, error) { return importer.Remmina(remmina) })
 		}),
-		item("Hosts of ~/.ssh/config", func() {
-			importInto("SSH config", "~/.ssh/config", func() ([]*store.Node, error) {
-				if sshFile == nil {
-					return nil, fs.ErrNotExist
-				}
-
-				var nodes []*store.Node
-
-				for _, alias := range sshFile.Hosts() {
-					n := &store.Node{ID: store.NewID(), Kind: store.Connection, Name: alias}
-					n.Protocol = "ssh"
-					n.Host = alias
-					nodes = append(nodes, n)
-				}
-
-				return nodes, nil
-			})
+		item("SSH config...", func() {
+			if file := chooseFile("SSH client configuration", filepath.Join(home, ".ssh")); file != "" {
+				importInto("SSH config", file, func() ([]*store.Node, error) { return importer.SSHConfig(file) })
+			}
 		}),
 	)
 }

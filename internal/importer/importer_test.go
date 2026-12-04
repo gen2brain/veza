@@ -234,3 +234,115 @@ environments:
 		t.Error("damaged YAML was accepted")
 	}
 }
+
+func TestSSHConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	os.MkdirAll(filepath.Join(home, ".ssh"), 0o700)
+	write(t, filepath.Join(home, ".ssh"), "id_work", "key")
+	write(t, filepath.Join(home, ".ssh"), "shared.conf", "Host shared\n    HostName 10.0.0.9\n")
+
+	dir := t.TempDir()
+	write(t, dir, "config", `Include shared.conf
+Host bastion
+    HostName bastion.example.com
+    User admin
+    Port 2222
+
+Host web db
+    HostName %h.internal
+    User deploy
+    IdentityFile ~/.ssh/missing
+    IdentityFile ~/.ssh/id_work
+    ProxyJump bastion
+    ForwardAgent yes
+    LocalForward 8080 localhost:80
+
+Host deep
+    HostName 10.1.1.1
+    ProxyJump ops@gate.example.com:2200,bastion
+
+Host inner
+    HostName 10.2.2.2
+    ProxyJump bastion
+
+Host target
+    HostName 10.3.3.3
+    ProxyJump bastion,inner
+
+Host plain
+    Port 22
+    ForwardX11 no
+
+Host *
+    User fallback
+`)
+
+	nodes, err := SSHConfig(filepath.Join(dir, "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	byName := map[string]*store.Node{}
+	for _, n := range nodes {
+		byName[n.Name] = n
+	}
+
+	names := []string{"shared", "bastion", "web", "db", "deep", "inner", "target", "plain", "ops@gate.example.com:2200", "bastion via ops@gate.example.com:2200"}
+	if len(nodes) != len(names) {
+		t.Fatalf("got %d connections, want %d", len(nodes), len(names))
+	}
+
+	for _, name := range names {
+		if byName[name] == nil {
+			t.Fatalf("no connection %q", name)
+		}
+	}
+
+	if s := byName["shared"]; s.Host != "10.0.0.9" || s.User != "fallback" {
+		t.Errorf("shared from the Include under ~/.ssh: %+v", s.Settings)
+	}
+
+	b := byName["bastion"]
+	if b.Host != "bastion.example.com" || b.User != "admin" || b.Port != 2222 || b.Jump != "" {
+		t.Errorf("bastion: %+v", b.Settings)
+	}
+
+	w := byName["web"]
+	if w.Host != "web.internal" || w.User != "deploy" || w.Key != filepath.Join(home, ".ssh", "id_work") ||
+		w.Jump != b.ID || w.ForwardAgent != store.On || len(w.Forwards) != 1 {
+		t.Errorf("web: %+v %+v", w.Settings, w.Forwards)
+	}
+
+	if d := byName["db"]; d.Host != "db.internal" || d.Jump != b.ID {
+		t.Errorf("db: %+v", d.Settings)
+	}
+
+	gate := byName["ops@gate.example.com:2200"]
+	if gate.Host != "gate.example.com" || gate.User != "ops" || gate.Port != 2200 || gate.Jump != "" {
+		t.Errorf("first hop of deep: %+v", gate.Settings)
+	}
+
+	second := byName["bastion via ops@gate.example.com:2200"]
+	if second.Host != b.Host || second.Port != b.Port || second.User != b.User || second.Jump != gate.ID {
+		t.Errorf("second hop of deep: %+v", second.Settings)
+	}
+
+	if deep := byName["deep"]; deep.Jump != second.ID {
+		t.Errorf("deep goes through %q, want the second hop", deep.Jump)
+	}
+
+	if in, tg := byName["inner"], byName["target"]; in.Jump != b.ID || tg.Jump != in.ID {
+		t.Errorf("a chain whose later hop already goes that way: inner %q, target %q", in.Jump, tg.Jump)
+	}
+
+	if p := byName["plain"]; p.Port != 0 || p.Host != "plain" || p.ForwardX11 != store.Off {
+		t.Errorf("plain: %+v", p.Settings)
+	}
+
+	if _, err := SSHConfig(filepath.Join(dir, "none")); !os.IsNotExist(err) {
+		t.Errorf("missing file: %v", err)
+	}
+}
