@@ -179,7 +179,7 @@ func openRDP(n *store.Node) {
 
 			switch {
 			case c.GFXActive() && h264Frames.Load() > 0:
-				rows = append(rows, [2]string{"Graphics", fmt.Sprintf("pipeline, %d H.264 frames", h264Frames.Load())})
+				rows = append(rows, [2]string{"Graphics", fmt.Sprintf("pipeline, %d H.264 frames, %d in hardware", h264Frames.Load(), h264Hardware.Load())})
 			case c.GFXActive():
 				rows = append(rows, [2]string{"Graphics", "pipeline"})
 			default:
@@ -325,7 +325,7 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 
 	comp := rdp.NewCompositor()
 	comp.OnFrame = func(dirty image.Rectangle) { t.drawFrame(comp, dirty) }
-	options = append(options, rdp.WithGFX(comp, rdp.GFXOptions{H264: newAVC}))
+	options = append(options, rdp.WithGFX(comp, rdp.GFXOptions{H264: newH264}))
 
 	c := rdp.NewClient(address, domain, userName, "", options...)
 	c.OnBitmap = func(rects []bitmap.Rect) { t.paint(c, rects) }

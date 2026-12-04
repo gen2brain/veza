@@ -2,15 +2,17 @@ package main
 
 import (
 	"bytes"
+	"image"
 	"os"
 	"testing"
 
 	"github.com/gen2brain/h264/avc"
+	"github.com/gen2brain/hwdec"
 )
 
-func TestAVCDecoder(t *testing.T) {
-	const width, height = 64, 48
+const testWidth, testHeight = 64, 48
 
+func testUnits(t *testing.T) ([][]byte, []byte) {
 	stream, err := os.ReadFile("testdata/moving.264")
 	if err != nil {
 		t.Fatal(err)
@@ -54,10 +56,42 @@ func TestAVCDecoder(t *testing.T) {
 		}
 	}
 
-	frame := width * height * 3 / 2
-	if len(units) != len(want)/frame {
-		t.Fatalf("%d access units for %d frames", len(units), len(want)/frame)
+	if len(units) != len(want)/(testWidth*testHeight*3/2) {
+		t.Fatalf("%d access units for %d frames", len(units), len(want)/(testWidth*testHeight*3/2))
 	}
+
+	return units, want
+}
+
+func sameAsFFmpeg(t *testing.T, i int, pic *image.YCbCr, want []byte) {
+	t.Helper()
+
+	const width, height = testWidth, testHeight
+
+	if pic.Rect.Dx() != width || pic.Rect.Dy() != height {
+		t.Fatalf("frame %d is %v", i, pic.Rect)
+	}
+
+	ref := want[i*width*height*3/2:]
+
+	for y := range height {
+		if !bytes.Equal(pic.Y[y*pic.YStride:y*pic.YStride+width], ref[y*width:(y+1)*width]) {
+			t.Fatalf("frame %d: luma row %d differs from FFmpeg", i, y)
+		}
+	}
+
+	for y := range height / 2 {
+		cb := ref[width*height+y*width/2:]
+		cr := ref[width*height*5/4+y*width/2:]
+
+		if !bytes.Equal(pic.Cb[y*pic.CStride:y*pic.CStride+width/2], cb[:width/2]) || !bytes.Equal(pic.Cr[y*pic.CStride:y*pic.CStride+width/2], cr[:width/2]) {
+			t.Fatalf("frame %d: chroma row %d differs from FFmpeg", i, y)
+		}
+	}
+}
+
+func TestAVCDecoder(t *testing.T) {
+	units, want := testUnits(t)
 
 	dec, _ := newAVC()
 	defer dec.Close()
@@ -68,29 +102,102 @@ func TestAVCDecoder(t *testing.T) {
 			t.Fatalf("frame %d: %v, picture %v", i, err, pic != nil)
 		}
 
-		if pic.Rect.Dx() != width || pic.Rect.Dy() != height {
-			t.Fatalf("frame %d is %v", i, pic.Rect)
-		}
-
-		ref := want[i*frame:]
-
-		for y := range height {
-			if !bytes.Equal(pic.Y[y*pic.YStride:y*pic.YStride+width], ref[y*width:(y+1)*width]) {
-				t.Fatalf("frame %d: luma row %d differs from FFmpeg", i, y)
-			}
-		}
-
-		for y := range height / 2 {
-			cb := ref[width*height+y*width/2:]
-			cr := ref[width*height*5/4+y*width/2:]
-
-			if !bytes.Equal(pic.Cb[y*pic.CStride:y*pic.CStride+width/2], cb[:width/2]) || !bytes.Equal(pic.Cr[y*pic.CStride:y*pic.CStride+width/2], cr[:width/2]) {
-				t.Fatalf("frame %d: chroma row %d differs from FFmpeg", i, y)
-			}
-		}
+		sameAsFFmpeg(t, i, pic, want)
 	}
 
 	if len(avc.SplitAnnexB(units[0])) < 3 {
 		t.Error("the first access unit should carry the parameter sets")
+	}
+}
+
+type fakeSlices struct {
+	begins, failAt int
+	opened         []hwdec.Config
+}
+
+type fakeSurface struct{}
+
+func (fakeSurface) Size() (int, int) { return testWidth, testHeight }
+
+func (fakeSurface) Map(dst *hwdec.Image) error {
+	*dst = hwdec.Image{Width: testWidth, Height: testHeight, Depth: 8, Layout: 420, StrideY: testWidth, StrideC: testWidth / 2,
+		Y: make([]uint8, testWidth*testHeight), Cb: make([]uint8, testWidth*testHeight/4), Cr: make([]uint8, testWidth*testHeight/4)}
+
+	return nil
+}
+
+func (fakeSurface) Release() {}
+
+func (f *fakeSlices) NewSurface() (hwdec.Surface, error) { return fakeSurface{}, nil }
+
+func (f *fakeSlices) BeginH264(*hwdec.H264Picture) error {
+	if f.begins++; f.begins == f.failAt {
+		return hwdec.ErrDevice
+	}
+
+	return nil
+}
+
+func (f *fakeSlices) SliceH264(*hwdec.H264Slice) error   { return nil }
+func (f *fakeSlices) BeginHEVC(*hwdec.HEVCPicture) error { return hwdec.ErrUnsupported }
+func (f *fakeSlices) SliceHEVC(*hwdec.HEVCSlice) error   { return hwdec.ErrUnsupported }
+func (f *fakeSlices) DecodeVP9(*hwdec.VP9Picture) error  { return hwdec.ErrUnsupported }
+func (f *fakeSlices) DecodeAV1(*hwdec.AV1Picture) error  { return hwdec.ErrUnsupported }
+func (f *fakeSlices) End() error                         { return nil }
+func (f *fakeSlices) Reset() error                       { return nil }
+func (f *fakeSlices) Close() error                       { return nil }
+
+func TestHardwareFallback(t *testing.T) {
+	units, want := testUnits(t)
+
+	for _, failAt := range []int{1, 3, len(units), len(units) + 3} {
+		fake := &fakeSlices{failAt: failAt}
+
+		saved := newSliceDecoder
+		newSliceDecoder = func(c hwdec.Config) (hwdec.SliceDecoder, error) {
+			fake.opened = append(fake.opened, c)
+
+			return fake, nil
+		}
+
+		dec := &avcDecoder{d: &avc.Decoder{Threads: 1}}
+		dec.accel = &accelerator{open: newSliceDecoder, all: map[hwdec.Config]hwdec.SliceDecoder{}}
+		dec.d.Accel = dec.accel
+
+		before := h264Hardware.Load()
+
+		var buf []byte
+
+		for i, unit := range append(units, units...) {
+			if dec.accel != nil && i == len(units)+1 && len(dec.since) != 1 {
+				t.Fatalf("fail at %d: %d units kept for replay", failAt, len(dec.since))
+			}
+
+			buf = append(buf[:0], unit...)
+
+			pic, err := dec.Decode(buf)
+			if err != nil || pic == nil {
+				t.Fatalf("fail at %d, frame %d: %v, picture %v", failAt, i, err, pic != nil)
+			}
+
+			if i+1 >= failAt {
+				if dec.accel != nil {
+					t.Fatalf("fail at %d, frame %d: still on the hardware", failAt, i)
+				}
+
+				sameAsFFmpeg(t, i%len(units), pic, want)
+			}
+		}
+
+		if got := h264Hardware.Load() - before; got != int64(failAt-1) {
+			t.Errorf("fail at %d: %d frames counted in hardware", failAt, got)
+		}
+
+		if len(fake.opened) != 1 || fake.opened[0].Width != testWidth || fake.opened[0].Height != testHeight {
+			t.Errorf("fail at %d: opened %+v", failAt, fake.opened)
+		}
+
+		dec.Close()
+		newSliceDecoder = saved
 	}
 }
