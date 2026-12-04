@@ -74,7 +74,7 @@ func main() {
 	dlg.SetCallback("CLOSE_CB", iup.CloseFunc(func(iup.Ihandle) int {
 		saveState()
 
-		if inTray() {
+		if inTray() && iup.GetGlobal("QUITTING") != "YES" {
 			hideWindow()
 
 			return iup.IGNORE
