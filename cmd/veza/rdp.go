@@ -95,10 +95,7 @@ func init() {
 	}
 }
 
-const (
-	pauseScan = 0xE046
-	keyPause  = 0xFF13
-)
+const pauseScan = 0xE046
 
 type keyEvent struct {
 	scancode
@@ -115,7 +112,7 @@ func physical(scan int) (scancode, bool) {
 }
 
 func rdpKeyEvents(key, press int, cmdIsCtrl bool, scan int) []keyEvent {
-	if (scan == pauseScan || scan == 0 && iup.XKeyBase(key) == keyPause) && !iup.IsCtrlXKey(key) {
+	if (scan == pauseScan || scan == 0 && iup.XKeyBase(key) == iup.K_PAUSE) && !iup.IsCtrlXKey(key) {
 		if press != 1 {
 			return nil
 		}
