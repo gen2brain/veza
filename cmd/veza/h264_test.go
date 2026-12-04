@@ -551,8 +551,9 @@ func TestDesktopEntry(t *testing.T) {
 		t.Skip("freedesktop entries")
 	}
 
+	config := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", config)
 
 	exe, err := executable()
 	if err != nil {
@@ -582,9 +583,7 @@ func TestDesktopEntry(t *testing.T) {
 		t.Fatalf("autostart on: %v", err)
 	}
 
-	path, _ := autostartPath()
-
-	data, _ = os.ReadFile(path)
+	data, _ = os.ReadFile(filepath.Join(config, "autostart", appID+".desktop"))
 	if !strings.Contains(string(data), "\nExec="+execQuote(exe)+" "+autostartFlag+"\n") || !strings.HasSuffix(string(data), "X-GNOME-Autostart-enabled=true\n") {
 		t.Errorf("autostart entry %q", data)
 	}
