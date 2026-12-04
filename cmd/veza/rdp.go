@@ -454,6 +454,7 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 		t.pointer(p.Hidden, p.Width, p.Height, p.HotX, p.HotY, bytes.Clone(p.RGBA))
 	}
 	c.OnClipboard = t.copyOut
+	c.OnLogon = t.keep.proven
 
 	if n.Resolve().Sound != store.Off {
 		sound := newPlayer(func(err error) {
@@ -475,8 +476,17 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 	}
 
 	t.prove(true)
-	t.keep.proven()
 	onMain(t.syncLocks)
+
+	if c.NLA() {
+		t.keep.proven()
+	}
+
+	defer func() {
+		if t.keep.unconfirmed() {
+			onMain(func() { say(t.title + ": the server did not confirm the login, so the password was not kept") })
+		}
+	}()
 
 	t.typeText = func(text string) error {
 		return lines(text, c.KeyUnicode, func() error { return c.PressKey(rdpKeys[iup.K_CR].code, false) })

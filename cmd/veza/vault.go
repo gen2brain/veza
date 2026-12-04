@@ -95,6 +95,16 @@ func (k *keeper) ask(n *store.Node, target string) (string, error) {
 	return reply.value, nil
 }
 
+func (k *keeper) unconfirmed() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	want := k.want
+	k.want, k.value, k.asked = false, "", false
+
+	return want
+}
+
 func (k *keeper) proven() {
 	k.mu.Lock()
 	n, owner, value, want := k.node, k.owner, k.value, k.want
