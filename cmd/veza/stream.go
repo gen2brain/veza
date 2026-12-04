@@ -297,6 +297,8 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 
 			if err != nil {
 				stopBefore()
+			} else {
+				t.keep.proven()
 			}
 		}
 

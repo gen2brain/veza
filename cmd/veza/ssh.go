@@ -60,7 +60,7 @@ func sshTarget(n *store.Node) (endpoint, string) {
 	return e, fmt.Sprintf("%s@%s", e.User, e.Host)
 }
 
-func sshConfig(n *store.Node, via *sshconn.Client) *sshconn.Config {
+func sshConfig(n *store.Node, via *sshconn.Client, k *keeper) *sshconn.Config {
 	settings, target := sshTarget(n)
 	home, _ := os.UserHomeDir()
 
@@ -111,6 +111,10 @@ func sshConfig(n *store.Node, via *sshconn.Client) *sshconn.Config {
 				haveSaved = false
 
 				return saved, nil
+			}
+
+			if k != nil {
+				return k.ask(n, target)
 			}
 
 			b, err := askSecret("Password", "Password for "+target)
@@ -208,7 +212,7 @@ func openSSH(n *store.Node, with launch) *streamTab {
 	}
 
 	return openStream(n.Name, options, func(ctx context.Context, t *streamTab) (stream, error) {
-		clients, err := dialHops(ctx, hops, t.print)
+		clients, err := dialHops(ctx, hops, t.print, &t.keep)
 		if err != nil {
 			return nil, err
 		}
@@ -241,10 +245,10 @@ func openSSH(n *store.Node, with launch) *streamTab {
 	})
 }
 
-func dialHops(ctx context.Context, hops []*store.Node, say func(string)) ([]*sshconn.Client, error) {
+func dialHops(ctx context.Context, hops []*store.Node, say func(string), k *keeper) ([]*sshconn.Client, error) {
 	var clients []*sshconn.Client
 
-	for _, hop := range hops {
+	for i, hop := range hops {
 		settings, target := sshTarget(hop)
 		say(fmt.Sprintf("Connecting to %s, port %d...\r\n", target, settings.Port))
 
@@ -253,7 +257,12 @@ func dialHops(ctx context.Context, hops []*store.Node, say func(string)) ([]*ssh
 			via = clients[len(clients)-1]
 		}
 
-		cfg := sshConfig(hop, via)
+		var last *keeper
+		if i == len(hops)-1 {
+			last = k
+		}
+
+		cfg := sshConfig(hop, via, last)
 		cfg.Banner = func(text string) { say(crlf(text)) }
 
 		client, err := sshconn.Dial(ctx, cfg)
@@ -293,7 +302,9 @@ func keyPassphrase() func(file string) ([]byte, error) {
 			label = "That was not it. Passphrase for " + file
 		}
 
-		reply := askMain(func() kept { return askKeep("Passphrase", label, "Keep it in the keyring") })
+		missing := keyringMissing()
+
+		reply := askMain(func() kept { return askKeep("Passphrase", label, "Keep it in the keyring", missing) })
 		if !reply.ok {
 			return nil, context.Canceled
 		}

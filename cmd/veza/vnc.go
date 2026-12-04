@@ -244,7 +244,7 @@ func (t *vncTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 		},
 		User: userName,
 		Password: func() (string, error) {
-			return t.password(func() (string, error) { return nodePassword(n, strings.TrimPrefix(userName+"@"+address, "@")) })
+			return t.password(func() (string, error) { return nodePassword(n, strings.TrimPrefix(userName+"@"+address, "@"), &t.keep) })
 		},
 		TLS: &tls.Config{InsecureSkipVerify: true, VerifyConnection: func(state tls.ConnectionState) error {
 			if len(state.PeerCertificates) == 0 {
@@ -258,7 +258,7 @@ func (t *vncTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 	}
 
 	if len(hops) > 0 {
-		clients, err := dialHops(ctx, hops, func(text string) { t.say(strings.TrimSpace(text)) })
+		clients, err := dialHops(ctx, hops, func(text string) { t.say(strings.TrimSpace(text)) }, nil)
 		if err != nil {
 			t.say(err.Error())
 
@@ -290,6 +290,7 @@ func (t *vncTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 	}
 
 	t.prove(true)
+	t.keep.proven()
 
 	t.typeText = func(text string) error {
 		press := func(sym uint32) error {

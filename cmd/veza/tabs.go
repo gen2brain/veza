@@ -54,6 +54,7 @@ type session struct {
 	flags    func() []string
 	scripted func(ctx context.Context) *script.Session
 	rang     atomic.Bool
+	keep     keeper
 }
 
 type action struct {

@@ -46,9 +46,14 @@ type kept struct {
 	ok    bool
 }
 
-func askKeep(title, label, keepLabel string) kept {
+func askKeep(title, label, keepLabel, missing string) kept {
 	text := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL, PASSWORD=YES")
 	keep := iup.Toggle(keepLabel)
+
+	if missing != "" {
+		keep.SetAttribute("ACTIVE", "NO")
+		keep.SetAttribute("TIP", missing)
+	}
 
 	var reply kept
 

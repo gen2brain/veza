@@ -2,10 +2,15 @@ package main
 
 import (
 	"context"
+	"errors"
+	"runtime"
 	"sync"
 	"time"
 
+	"github.com/gen2brain/iup-go/iup"
 	"github.com/gen2brain/secret"
+
+	"github.com/gen2brain/veza/internal/store"
 )
 
 const (
@@ -14,20 +19,100 @@ const (
 )
 
 var vault struct {
-	once  sync.Once
+	mu    sync.Mutex
 	store *secret.Store
-	err   error
 }
 
 func keyring() (*secret.Store, error) {
-	vault.once.Do(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), vaultTimeout)
-		defer cancel()
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
 
-		vault.store, vault.err = secret.Open(ctx)
-	})
+	if vault.store != nil {
+		return vault.store, nil
+	}
 
-	return vault.store, vault.err
+	ctx, cancel := context.WithTimeout(context.Background(), vaultTimeout)
+	defer cancel()
+
+	s, err := secret.Open(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	vault.store = s
+
+	return s, nil
+}
+
+func keyringMissing() string {
+	_, err := keyring()
+
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, secret.ErrUnsupported) && runtime.GOOS != "windows" && runtime.GOOS != "darwin":
+		return "No keyring service is running, so the password cannot be kept. A Secret Service on D-Bus keeps passwords: GNOME Keyring, KWallet, or KeePassXC with its Secret Service integration enabled."
+	case errors.Is(err, secret.ErrUnsupported):
+		return "This system has no keyring, so the password cannot be kept."
+	}
+
+	return "The keyring cannot be used: " + err.Error()
+}
+
+type keeper struct {
+	mu    sync.Mutex
+	node  *store.Node
+	owner string
+	value string
+	want  bool
+}
+
+func (k *keeper) ask(n *store.Node, target string) (string, error) {
+	missing := keyringMissing()
+
+	reply := askMain(func() kept { return askKeep("Password", "Password for "+target, "Keep it in the keyring", missing) })
+	if !reply.ok {
+		return "", context.Canceled
+	}
+
+	k.mu.Lock()
+	k.node, k.value, k.want, k.owner = n, reply.value, reply.keep && missing == "", ""
+
+	if owner := n.PasswordOwner(); owner != nil {
+		k.owner = owner.ID
+	}
+	k.mu.Unlock()
+
+	return reply.value, nil
+}
+
+func (k *keeper) proven() {
+	k.mu.Lock()
+	n, owner, value, want := k.node, k.owner, k.value, k.want
+	k.want, k.value = false, ""
+	k.mu.Unlock()
+
+	if !want || n == nil {
+		return
+	}
+
+	id := owner
+	if id == "" {
+		id = n.ID
+	}
+
+	if err := savePassword(id, value); err != nil {
+		onMain(func() { iup.MessageError(iup.GetHandle("dlg"), keyringError(err)) })
+
+		return
+	}
+
+	if owner == "" && n.Password != store.Keyring {
+		onMain(func() {
+			n.Password = store.Keyring
+			save()
+		})
+	}
 }
 
 func savedPassword(id string) (string, error) {

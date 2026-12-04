@@ -142,7 +142,7 @@ func rdpKeyEvents(key, press int, cmdIsCtrl bool, scan int) []keyEvent {
 	return []keyEvent{{scancode: sc, down: press == 1}}
 }
 
-func nodePassword(n *store.Node, target string) (string, error) {
+func nodePassword(n *store.Node, target string, k *keeper) (string, error) {
 	if n.Resolve().Password == store.KeePass {
 		return keepassPassword(n, askFromSession)
 	}
@@ -153,9 +153,7 @@ func nodePassword(n *store.Node, target string) (string, error) {
 		}
 	}
 
-	b, err := askSecret("Password", "Password for "+target)
-
-	return string(b), err
+	return k.ask(n, target)
 }
 
 var errHostRejected = errors.New("The certificate of the host was not accepted.")
@@ -428,12 +426,12 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 		rdp.WithDesktopSize(uint16(size[0]), uint16(size[1])),
 		rdp.WithServerCertCheck(func(fingerprint string) error { return trustHost(known, address, fingerprint) }),
 		rdp.WithPasswordPrompt(func() (string, error) {
-			return t.password(func() (string, error) { return nodePassword(n, userName+"@"+address) })
+			return t.password(func() (string, error) { return nodePassword(n, userName+"@"+address, &t.keep) })
 		}),
 	}
 
 	if len(hops) > 0 {
-		clients, err := dialHops(ctx, hops, func(text string) { t.say(strings.TrimSpace(text)) })
+		clients, err := dialHops(ctx, hops, func(text string) { t.say(strings.TrimSpace(text)) }, nil)
 		if err != nil {
 			t.say(err.Error())
 
@@ -477,6 +475,7 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 	}
 
 	t.prove(true)
+	t.keep.proven()
 	onMain(t.syncLocks)
 
 	t.typeText = func(text string) error {

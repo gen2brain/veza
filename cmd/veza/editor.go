@@ -137,8 +137,13 @@ func editNode(n, parent *store.Node) bool {
 
 	nameEntry()
 
+	missing := keyringMissing()
+	if missing != "" {
+		password.SetAttribute("CUEBANNER", "no keyring")
+	}
+
 	typed := func() {
-		password.SetAttribute("ACTIVE", yesNo(mode.value() == store.Keyring))
+		password.SetAttribute("ACTIVE", yesNo(mode.value() == store.Keyring && missing == ""))
 	}
 
 	typed()
@@ -315,6 +320,10 @@ func editNode(n, parent *store.Node) bool {
 		after:             "A command run on this computer when the session has ended.",
 	} {
 		field.SetAttribute("TIP", text)
+	}
+
+	if missing != "" {
+		password.SetAttribute("TIP", missing)
 	}
 
 	frameLabels = nil
