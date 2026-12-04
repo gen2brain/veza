@@ -44,6 +44,16 @@ var rdpKeys = map[int]scancode{
 	iup.K_PGUP: {0x49, true}, iup.K_PGDN: {0x51, true}, iup.K_UP: {0x48, true}, iup.K_DOWN: {0x50, true},
 	iup.K_LEFT: {0x4B, true}, iup.K_RIGHT: {0x4D, true}, iup.K_Menu: {0x5D, true}, iup.K_Print: {0x37, true},
 	iup.K_F11: {0x57, false}, iup.K_F12: {0x58, false},
+
+	iup.K_KP_7: {0x47, false}, iup.K_KP_8: {0x48, false}, iup.K_KP_9: {0x49, false}, iup.K_KP_MINUS: {0x4A, false},
+	iup.K_KP_4: {0x4B, false}, iup.K_KP_5: {0x4C, false}, iup.K_KP_6: {0x4D, false}, iup.K_KP_PLUS: {0x4E, false},
+	iup.K_KP_1: {0x4F, false}, iup.K_KP_2: {0x50, false}, iup.K_KP_3: {0x51, false},
+	iup.K_KP_0: {0x52, false}, iup.K_KP_DECIMAL: {0x53, false}, iup.K_KP_MULT: {0x37, false},
+	iup.K_KP_DIV: {0x35, true}, iup.K_KP_CR: {0x1C, true},
+	iup.K_KP_HOME: {0x47, false}, iup.K_KP_UP: {0x48, false}, iup.K_KP_PGUP: {0x49, false},
+	iup.K_KP_LEFT: {0x4B, false}, iup.K_KP_MIDDLE: {0x4C, false}, iup.K_KP_RIGHT: {0x4D, false},
+	iup.K_KP_END: {0x4F, false}, iup.K_KP_DOWN: {0x50, false}, iup.K_KP_PGDN: {0x51, false},
+	iup.K_KP_INS: {0x52, false}, iup.K_KP_DEL: {0x53, false},
 }
 
 func init() {
