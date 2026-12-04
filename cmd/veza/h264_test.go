@@ -312,6 +312,17 @@ func TestSessionStatus(t *testing.T) {
 	}
 }
 
+func TestOpenSessions(t *testing.T) {
+	saved := sessions
+	defer func() { sessions = saved }()
+
+	sessions = []*session{{page: true}, {local: true}, {}}
+
+	if got := openSessions(); got != 2 {
+		t.Errorf("open sessions: %d", got)
+	}
+}
+
 func alive(pid int) bool {
 	p, err := os.FindProcess(pid)
 

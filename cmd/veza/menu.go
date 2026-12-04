@@ -162,8 +162,8 @@ func withKey(title string) string {
 }
 
 func quitAsked() {
-	if settings.ConfirmClose && len(sessions) > 1 &&
-		iup.Alarm(appName, fmt.Sprintf("Close %d open sessions?", len(sessions)), "Close", "Cancel", "") != 1 {
+	if settings.ConfirmClose && openSessions() > 1 &&
+		iup.Alarm(appName, fmt.Sprintf("Close %d open sessions?", openSessions()), "Close", "Cancel", "") != 1 {
 		return
 	}
 

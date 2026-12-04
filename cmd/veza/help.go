@@ -151,7 +151,7 @@ veza keeps your SSH, Telnet, serial, RDP and VNC connections together, each in a
 
 func openWelcome() {
 	for _, s := range sessions {
-		if s.name == "Welcome" && s.node == nil && iup.GetClassName(s.view) == "text" {
+		if s.page {
 			showTab(position(s))
 
 			return
@@ -162,6 +162,6 @@ func openWelcome() {
 	text.SetAttribute("MARKDOWNVALUE", welcomeText())
 	text.SetAttribute("PADDING", "16x12")
 
-	s := &session{name: "Welcome", title: "Welcome", view: text, icon: "help"}
+	s := &session{name: "Welcome", title: "Welcome", view: text, icon: "help", page: true}
 	addSession(s)
 }

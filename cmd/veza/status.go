@@ -111,7 +111,7 @@ func showStatus() {
 		parts = append(parts, describe(n))
 	}
 
-	parts = append(parts, fmt.Sprintf("%d open", len(sessions)))
+	parts = append(parts, fmt.Sprintf("%d open", openSessions()))
 
 	status.SetAttribute("TITLE", strings.Join(parts, "    |    "))
 }

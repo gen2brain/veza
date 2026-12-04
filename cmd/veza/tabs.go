@@ -48,6 +48,7 @@ type session struct {
 	lookup    subst.Lookup
 
 	local    bool
+	page     bool
 	phase    atomic.Value
 	dims     atomic.Value
 	summary  func() string
@@ -63,6 +64,18 @@ type action struct {
 }
 
 var sessions []*session
+
+func openSessions() int {
+	count := 0
+
+	for _, s := range sessions {
+		if !s.page {
+			count++
+		}
+	}
+
+	return count
+}
 
 func connect(n *store.Node) {
 	if n == nil || n.Kind != store.Connection {
