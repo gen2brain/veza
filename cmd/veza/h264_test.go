@@ -303,13 +303,13 @@ func TestSessionStatus(t *testing.T) {
 	s.flags = func() []string { return []string{"logging"} }
 	s.summary = func() string { return "1024×768, H.264" }
 
-	if got := sessionStatus(s, now); got != "connected 2 min 5 s, 1024×768, H.264, 80×24, cluster web, keyboard grabbed, notify on silence, logging" {
+	if got := sessionStatus(s, now); got != "connected 2 min, 1024×768, H.264, 80×24, cluster web, keyboard grabbed, notify on silence, logging" {
 		t.Errorf("connected: %q", got)
 	}
 
 	s.local = true
 
-	if got := sessionStatus(s, now); !strings.HasPrefix(got, "running 2 min 5 s") {
+	if got := sessionStatus(s, now); !strings.HasPrefix(got, "running 2 min,") {
 		t.Errorf("local: %q", got)
 	}
 }
@@ -731,5 +731,21 @@ func TestSortEntries(t *testing.T) {
 
 	if got := itemCount(3, 2); got != "3 items, 2 hidden" {
 		t.Errorf("count with hidden: %q", got)
+	}
+}
+
+func TestRoughly(t *testing.T) {
+	for _, c := range []struct {
+		d    time.Duration
+		want string
+	}{
+		{40 * time.Second, ""},
+		{2*time.Minute + 59*time.Second, "2 min"},
+		{2*time.Hour + 5*time.Minute + 30*time.Second, "2 h 5 min"},
+		{3*24*time.Hour + 4*time.Hour + 7*time.Minute, "3 days 4 h"},
+	} {
+		if got := roughly(c.d); got != c.want {
+			t.Errorf("%v: %q, want %q", c.d, got, c.want)
+		}
 	}
 }

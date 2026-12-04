@@ -28,6 +28,14 @@ func (s *session) retryAfter(delay time.Duration) {
 	s.phase.Store(phase{text: "reconnecting", retry: time.Now().Add(delay)})
 }
 
+func roughly(d time.Duration) string {
+	if d < time.Minute {
+		return ""
+	}
+
+	return elapsed(d.Truncate(time.Minute))
+}
+
 func sessionStatus(s *session, now time.Time) string {
 	var parts []string
 
@@ -37,7 +45,7 @@ func sessionStatus(s *session, now time.Time) string {
 			verb = "running"
 		}
 
-		parts = append(parts, verb+" "+elapsed(now.Sub(time.Unix(since, 0))))
+		parts = append(parts, strings.TrimSpace(verb+" "+roughly(now.Sub(time.Unix(since, 0)))))
 	} else if p, ok := s.phase.Load().(phase); ok && p.text != "" {
 		switch left := p.retry.Sub(now); {
 		case p.retry.IsZero():
