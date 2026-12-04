@@ -21,6 +21,7 @@ import (
 	"github.com/gen2brain/iup-go/iup"
 
 	"github.com/gen2brain/veza/internal/script"
+	"github.com/gen2brain/veza/internal/sshconn"
 	"github.com/gen2brain/veza/internal/store"
 )
 
@@ -617,5 +618,22 @@ func TestDesktopEntry(t *testing.T) {
 		if got := execQuote(in); got != want {
 			t.Errorf("quote %q: %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestProxyCommand(t *testing.T) {
+	for _, c := range []struct{ command, want string }{
+		{"ssh -W %h:%p gate", "ssh -W 10.0.0.5:2222 gate"},
+		{"nc -X 5 -x proxy:1080 %h %p", "nc -X 5 -x proxy:1080 10.0.0.5 2222"},
+		{"connect %r@%n 100%% %x %", "connect ops@box 100% %x %"},
+		{"", ""},
+	} {
+		if got := proxyCommand(c.command, nil, "10.0.0.5", 2222, "ops", "box"); got != c.want {
+			t.Errorf("%q: got %q, want %q", c.command, got, c.want)
+		}
+	}
+
+	if got := proxyCommand("ssh -W %h:%p gate", &sshconn.Client{}, "h", 22, "u", "n"); got != "" {
+		t.Errorf("through a jump host: %q", got)
 	}
 }

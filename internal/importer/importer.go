@@ -256,6 +256,10 @@ func SSHConfig(path string) ([]*store.Node, error) {
 			}
 		}
 
+		if command := o.Get("proxycommand"); !strings.EqualFold(command, store.None) {
+			n.ProxyCommand = command
+		}
+
 		if jump := o.Get("proxyjump"); jump != "" && !strings.EqualFold(jump, store.None) {
 			jumps[n] = strings.Split(jump, ",")
 		}

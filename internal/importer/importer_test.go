@@ -275,6 +275,7 @@ Host target
 Host plain
     Port 22
     ForwardX11 no
+    ProxyCommand nc -X 5 -x proxy:1080 %h %p
 
 Host *
     User fallback
@@ -311,6 +312,10 @@ Host *
 	}
 
 	w := byName["web"]
+	if w.ProxyCommand != "" {
+		t.Errorf("web has a proxy command: %q", w.ProxyCommand)
+	}
+
 	if w.Host != "web.internal" || w.User != "deploy" || w.Key != filepath.Join(home, ".ssh", "id_work") ||
 		w.Jump != b.ID || w.ForwardAgent != store.On || len(w.Forwards) != 1 {
 		t.Errorf("web: %+v %+v", w.Settings, w.Forwards)
@@ -338,7 +343,7 @@ Host *
 		t.Errorf("a chain whose later hop already goes that way: inner %q, target %q", in.Jump, tg.Jump)
 	}
 
-	if p := byName["plain"]; p.Port != 0 || p.Host != "plain" || p.ForwardX11 != store.Off {
+	if p := byName["plain"]; p.Port != 0 || p.Host != "plain" || p.ForwardX11 != store.Off || p.ProxyCommand != "nc -X 5 -x proxy:1080 %h %p" {
 		t.Errorf("plain: %+v", p.Settings)
 	}
 

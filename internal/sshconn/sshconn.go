@@ -50,6 +50,8 @@ type Config struct {
 	Via *Client
 	// Legacy also offers the old key exchanges, ciphers, MACs and host key types that old devices need.
 	Legacy bool
+	// Proxy is a command whose standard input and output carry the connection, like ProxyCommand of ssh.
+	Proxy string
 }
 
 // UnreachableError is returned when the server could not be reached at all.
@@ -172,9 +174,16 @@ func Dial(ctx context.Context, cfg *Config) (*Client, error) {
 		err  error
 	)
 
-	if cfg.Via != nil {
+	var proxy *commandConn
+
+	switch {
+	case cfg.Via != nil:
 		conn, err = cfg.Via.DialContext(ctx, "tcp", address)
-	} else {
+	case cfg.Proxy != "":
+		if proxy, err = proxyConn(cfg.Proxy, address); err == nil {
+			conn = proxy
+		}
+	default:
 		conn, err = (&net.Dialer{}).DialContext(ctx, "tcp", address)
 	}
 
@@ -247,6 +256,12 @@ func Dial(ctx context.Context, cfg *Config) (*Client, error) {
 
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+
+		if proxy != nil && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)) {
+			if text := proxy.stderr.String(); text != "" {
+				return nil, &UnreachableError{fmt.Errorf("sshconn: proxy command: %s", text)}
+			}
 		}
 
 		return nil, err

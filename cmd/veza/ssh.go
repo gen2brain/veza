@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -61,6 +62,31 @@ func sshTarget(n *store.Node) (endpoint, string) {
 	return e, fmt.Sprintf("%s@%s", e.User, e.Host)
 }
 
+func proxyCommand(command string, via *sshconn.Client, host string, port int, user, name string) string {
+	if command == "" || via != nil {
+		return ""
+	}
+
+	tokens := map[byte]string{'h': host, 'p': strconv.Itoa(port), 'r': user, 'n': name, '%': "%"}
+
+	var b strings.Builder
+
+	for i := 0; i < len(command); i++ {
+		if command[i] == '%' && i+1 < len(command) {
+			if value, ok := tokens[command[i+1]]; ok {
+				b.WriteString(value)
+				i++
+
+				continue
+			}
+		}
+
+		b.WriteByte(command[i])
+	}
+
+	return b.String()
+}
+
 func sshConfig(n *store.Node, via *sshconn.Client, k *keeper) *sshconn.Config {
 	settings, target := sshTarget(n)
 	home, _ := os.UserHomeDir()
@@ -90,6 +116,7 @@ func sshConfig(n *store.Node, via *sshconn.Client, k *keeper) *sshconn.Config {
 		ForwardX11:   settings.ForwardX11 == store.On,
 		Via:          via,
 		Legacy:       settings.Legacy == store.On,
+		Proxy:        proxyCommand(settings.ProxyCommand, via, settings.Host, settings.Port, settings.User, n.Inherit().Host),
 		HostKeys: &sshconn.HostKeys{
 			Path:     filepath.Join(home, ".ssh", "known_hosts"),
 			ReadOnly: []string{"/etc/ssh/ssh_known_hosts"},
@@ -251,7 +278,12 @@ func dialHops(ctx context.Context, hops []*store.Node, say func(string), k *keep
 
 	for i, hop := range hops {
 		settings, target := sshTarget(hop)
-		say(fmt.Sprintf("Connecting to %s, port %d...\r\n", target, settings.Port))
+
+		if len(clients) == 0 && settings.ProxyCommand != "" {
+			say(fmt.Sprintf("Connecting to %s, port %d, through the proxy command...\r\n", target, settings.Port))
+		} else {
+			say(fmt.Sprintf("Connecting to %s, port %d...\r\n", target, settings.Port))
+		}
 
 		var via *sshconn.Client
 		if len(clients) > 0 {

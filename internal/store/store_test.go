@@ -212,6 +212,17 @@ func TestAuthAndJumps(t *testing.T) {
 		t.Errorf("jump through an RDP connection: %v", err)
 	}
 
+	n["lab"].ProxyCommand = "nc -X 5 -x proxy:1080 %h %p"
+	n["switch"].ProxyCommand = "NONE"
+
+	if got := n["web"].Resolve().Defaults().ProxyCommand; got != "nc -X 5 -x proxy:1080 %h %p" {
+		t.Errorf("proxy command of web: %q", got)
+	}
+
+	if got := n["switch"].Resolve().Defaults().ProxyCommand; got != "" {
+		t.Errorf("proxy command of switch, set to none: %q", got)
+	}
+
 	count := 0
 	s.Root.Walk(func(*Node) { count++ })
 

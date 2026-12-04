@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -72,6 +73,9 @@ func editNode(n, parent *store.Node) bool {
 	}
 
 	user.SetAttribute("VALUE", n.User)
+
+	proxy := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.ProxyCommand)
+	proxy.SetAttribute("CUEBANNER", cmp.Or(inherited.ProxyCommand, "none"))
 
 	key := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.Key)
 	if inherited.Key != "" {
@@ -309,6 +313,7 @@ func editNode(n, parent *store.Node) bool {
 		mode.list:         "Where the password comes from when the server asks for one.",
 		password:          "Typed here, it is stored in the system keyring, never in the connections file.",
 		jump:              "Another SSH connection to go through first, like ssh -J. Its own jump host is followed too.",
+		proxy:             "A command on this computer that carries the connection, like ProxyCommand of ssh: %h, %p, %r and %n become the host, port, user and name. A jump host takes precedence; none turns off the group's.",
 		legacy.list:       "Old switches and routers need key exchanges and ciphers that are otherwise refused.",
 		reconnect.list:    "When the connection is lost: try again with growing pauses, or wait until Enter is pressed.",
 		logging.list:      "Writes everything the session prints to a text file in the logs folder of the preferences.",
@@ -380,7 +385,7 @@ func editNode(n, parent *store.Node) bool {
 			frame("Keys", "Private key", iup.Hbox(key, browse).SetAttributes("NGAP=4, ALIGNMENT=ACENTER"), "Agent", agent.list, "Agent forwarding", forwardAgent.list, "X11 forwarding", forwardX11.list),
 			frame("Password", "Password", mode.list, "", password,
 				"KeePass entry", iup.Hbox(entryName, pick).SetAttributes("NGAP=4, ALIGNMENT=ACENTER")),
-			frame("Route", "Jump host", jump, "Old devices", legacy.list),
+			frame("Route", "Jump host", jump, "Proxy command", proxy, "Old devices", legacy.list),
 		).SetAttributes("GAP=10")},
 		{"Session", "What happens while it runs.", iup.Vbox(
 			frame("Session", "When it drops", reconnect.list, "Session log", logging.list, "Cluster", cluster),
@@ -543,6 +548,7 @@ func editNode(n, parent *store.Node) bool {
 		n.Port, _ = strconv.Atoi(iup.GetAttribute(port, "VALUE"))
 		n.User = strings.TrimSpace(iup.GetAttribute(user, "VALUE"))
 		n.Key = strings.TrimSpace(iup.GetAttribute(key, "VALUE"))
+		n.ProxyCommand = strings.TrimSpace(iup.GetAttribute(proxy, "VALUE"))
 		n.Agent = agent.value()
 		n.ForwardAgent = forwardAgent.value()
 		n.ForwardX11 = forwardX11.value()

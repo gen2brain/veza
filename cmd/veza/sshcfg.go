@@ -98,6 +98,12 @@ func resolveSSH(n *store.Node) endpoint {
 		}
 	}
 
+	if raw.ProxyCommand == "" {
+		if command := o.Get("proxycommand"); !strings.EqualFold(command, store.None) {
+			e.ProxyCommand = command
+		}
+	}
+
 	for kind, key := range map[string]string{"L": "localforward", "R": "remoteforward", "D": "dynamicforward"} {
 		for _, value := range o.All(key) {
 			if f, err := store.ParseForward(kind + " " + strings.Join(strings.Fields(value), ":")); err == nil {

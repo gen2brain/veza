@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/gen2brain/veza/internal/expect"
 )
@@ -59,6 +60,8 @@ type Settings struct {
 	Entry string `json:"entry,omitempty"`
 	// Jump is the identifier of the connection to go through, or "none".
 	Jump string `json:"jump,omitempty"`
+	// ProxyCommand is a local command that carries the SSH connection; %h, %p, %r and %n are replaced.
+	ProxyCommand string `json:"proxy_command,omitempty"`
 	// Legacy is "on" to offer the old algorithms that old devices need, or "off".
 	Legacy string `json:"legacy,omitempty"`
 	// Reconnect is "on" to connect again by itself when the connection drops, or "off".
@@ -428,6 +431,10 @@ func (n *Node) Inherit() Settings {
 			out.Jump = p.Jump
 		}
 
+		if out.ProxyCommand == "" {
+			out.ProxyCommand = p.ProxyCommand
+		}
+
 		if out.Legacy == "" {
 			out.Legacy = p.Legacy
 		}
@@ -536,6 +543,10 @@ func (out Settings) Defaults() Settings {
 
 	if out.Jump == None {
 		out.Jump = ""
+	}
+
+	if strings.EqualFold(out.ProxyCommand, None) {
+		out.ProxyCommand = ""
 	}
 
 	return out

@@ -1292,3 +1292,67 @@ func TestFiles(t *testing.T) {
 		t.Error("removed what is not there")
 	}
 }
+
+func TestProxyHelper(t *testing.T) {
+	switch os.Getenv("SSHCONN_PROXY") {
+	case "":
+		t.Skip("run by TestProxy")
+	case "fail":
+		fmt.Fprintln(os.Stderr, "no route to the gateway")
+		os.Exit(1)
+	}
+
+	os.WriteFile(os.Getenv("SSHCONN_PROXY_MARK"), nil, 0o600)
+
+	conn, err := net.Dial("tcp", os.Getenv("SSHCONN_PROXY"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
+	go func() {
+		io.Copy(conn, os.Stdin)
+		conn.Close()
+	}()
+
+	io.Copy(os.Stdout, conn)
+	os.Exit(0)
+}
+
+func TestProxy(t *testing.T) {
+	s := startServer(t, nil)
+	cfg, _, asked := s.config2(t)
+	cfg.Password = func() (string, error) { return "secret", nil }
+	cfg.Proxy = `"` + os.Args[0] + `" -test.run=^TestProxyHelper$`
+
+	mark := filepath.Join(t.TempDir(), "used")
+	t.Setenv("SSHCONN_PROXY", s.listener.Addr().String())
+	t.Setenv("SSHCONN_PROXY_MARK", mark)
+
+	c := dial(t, cfg)
+
+	shell, err := c.Shell("vt100", 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shell.Close()
+
+	r := bufio.NewReader(shell)
+	until(t, r, "ready")
+	fmt.Fprint(shell, "proxied\n")
+	until(t, r, "echo proxied")
+
+	if _, err := os.Stat(mark); err != nil || *asked != 1 {
+		t.Errorf("proxy command used: %v, host key asked %d times", err, *asked)
+	}
+
+	t.Setenv("SSHCONN_PROXY", "fail")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	_, err = Dial(ctx, cfg)
+	if !Unreachable(err) || !strings.Contains(err.Error(), "no route to the gateway") {
+		t.Errorf("failing proxy command: %v", err)
+	}
+}
