@@ -30,7 +30,7 @@ func FormatExpect(rules []expect.Rule) string {
 func ParseExpect(text string) ([]expect.Rule, error) {
 	var rules []expect.Rule
 
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
@@ -41,8 +41,8 @@ func ParseExpect(text string) ([]expect.Rule, error) {
 		}
 
 		r := expect.Rule{Pattern: strings.TrimSpace(pattern), Send: strings.TrimPrefix(strings.TrimRight(send, "\r"), " ")}
-		if strings.HasSuffix(r.Send, noEnter) {
-			r.Send = strings.TrimSuffix(r.Send, noEnter)
+		if send, cut := strings.CutSuffix(r.Send, noEnter); cut {
+			r.Send = send
 			r.NoEnter = true
 		}
 

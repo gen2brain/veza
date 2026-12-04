@@ -288,8 +288,7 @@ veza.action("Version", function(s) s:send("show version"); veza.log(string.match
 veza.action("Broken", function(s) error("boom") end)
 `
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	e, err := Start(ctx, "init.lua", source, d.host())
 	if err != nil {
@@ -456,8 +455,7 @@ timer = veza.every(0.1, function()
 end)
 `
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	e, err := Start(ctx, "init.lua", source, d.host())
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -151,9 +152,7 @@ func setVariable(name, value string) error {
 
 	return askMain(func() error {
 		next := make(map[string]string, len(settings.Variables)+1)
-		for k, v := range settings.Variables {
-			next[k] = v
-		}
+		maps.Copy(next, settings.Variables)
 
 		next[name] = value
 		settings.Variables = next

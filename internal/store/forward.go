@@ -147,7 +147,7 @@ func split(text string) ([]string, error) {
 func ParseForwards(text string) ([]Forward, error) {
 	var out []Forward
 
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}

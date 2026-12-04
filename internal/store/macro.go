@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -33,7 +34,7 @@ func ParseMacros(text string) ([]Macro, error) {
 
 	seen := map[string]bool{}
 
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
@@ -52,8 +53,8 @@ func ParseMacros(text string) ([]Macro, error) {
 		seen[name] = true
 
 		m := Macro{Name: name, Text: strings.TrimPrefix(strings.TrimRight(body, "\r"), " ")}
-		if strings.HasSuffix(m.Text, noEnter) {
-			m.Text = strings.TrimSuffix(m.Text, noEnter)
+		if text, cut := strings.CutSuffix(m.Text, noEnter); cut {
+			m.Text = text
 			m.NoEnter = true
 		}
 
@@ -74,8 +75,8 @@ func (n *Node) AllMacros() []Macro {
 
 	at := map[string]int{}
 
-	for i := len(chain) - 1; i >= 0; i-- {
-		for _, m := range chain[i].Macros {
+	for _, c := range slices.Backward(chain) {
+		for _, m := range c.Macros {
 			if pos, ok := at[m.Name]; ok {
 				out[pos] = m
 

@@ -128,8 +128,7 @@ func (c *Config) load(file string) (ssh.Signer, error) {
 
 	signer, err := ssh.ParsePrivateKey(data)
 
-	var missing *ssh.PassphraseMissingError
-	if errors.As(err, &missing) {
+	if _, ok := errors.AsType[*ssh.PassphraseMissingError](err); ok {
 		if c.Passphrase == nil {
 			return nil, fmt.Errorf("sshconn: %s needs a passphrase", file)
 		}

@@ -453,7 +453,7 @@ func showSettings() {
 		next.ScriptsUnsafe = isOn(unsafeScripts)
 		next.Variables = map[string]string{}
 
-		for _, line := range strings.Split(iup.GetAttribute(globals, "VALUE"), "\n") {
+		for line := range strings.SplitSeq(iup.GetAttribute(globals, "VALUE"), "\n") {
 			if strings.TrimSpace(line) == "" {
 				continue
 			}

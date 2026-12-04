@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -45,8 +46,8 @@ func (s *sshStream) Close() error {
 func closeClients(clients []*sshconn.Client) error {
 	var err error
 
-	for i := len(clients) - 1; i >= 0; i-- {
-		if e := clients[i].Close(); e != nil && err == nil {
+	for _, client := range slices.Backward(clients) {
+		if e := client.Close(); e != nil && err == nil {
 			err = e
 		}
 	}

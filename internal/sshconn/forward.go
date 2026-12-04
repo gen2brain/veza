@@ -64,11 +64,7 @@ func (f *Forwarding) forget(c net.Conn) {
 }
 
 func (f *Forwarding) serve(handle func(net.Conn)) {
-	f.conns.Add(1)
-
-	go func() {
-		defer f.conns.Done()
-
+	f.conns.Go(func() {
 		for {
 			conn, err := f.listener.Accept()
 			if err != nil {
@@ -79,16 +75,13 @@ func (f *Forwarding) serve(handle func(net.Conn)) {
 				return
 			}
 
-			f.conns.Add(1)
-
-			go func() {
-				defer f.conns.Done()
+			f.conns.Go(func() {
 				defer f.forget(conn)
 
 				handle(conn)
-			}()
+			})
 		}
-	}()
+	})
 }
 
 func (f *Forwarding) pipe(a net.Conn, dial func() (net.Conn, error)) {
