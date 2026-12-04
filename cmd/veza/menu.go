@@ -335,11 +335,57 @@ func showShortcuts() {
 	iup.Destroy(dlg)
 }
 
-func showAbout() {
-	version := "development build"
+const (
+	projectURL = "https://github.com/gen2brain/veza"
+	licenseURL = "https://www.gnu.org/licenses/gpl-3.0.txt"
+)
+
+func appVersion() string {
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
-		version = info.Main.Version
+		return info.Main.Version
 	}
 
-	iup.Message("About veza", "veza "+version+"\n\nSSH, Telnet, serial, RDP and VNC connections in tabs.\nhttps://github.com/gen2brain/veza")
+	return "development build"
+}
+
+func showAbout() {
+	if iup.GetHandle("logo-large") == 0 {
+		iup.ImageFromImage(renderSVG(svgLogo, 96)).SetHandle("logo-large")
+	}
+
+	text := iup.Vbox(
+		iup.Label("veza "+appVersion()).SetAttributes("FONTSTYLE=Bold, FONTSIZE=14"),
+		iup.Label("Connection manager for SSH, Telnet, serial lines, RDP and VNC."),
+		iup.Link(projectURL, projectURL),
+		iup.Label("Author: Milan Nikolić (gen2brain)"),
+		iup.Label("This program is released under the terms of the"),
+		iup.Link(licenseURL, "GNU General Public License version 3"),
+	).SetAttributes("GAP=6")
+
+	help := iup.Button("Help").SetAttributes("PADDING=14x4")
+	version := iup.Button("Version").SetAttributes("PADDING=14x4")
+	closeButton := iup.Button("Close").SetAttributes("PADDING=14x4")
+
+	dlg := iup.Dialog(iup.Vbox(
+		iup.Hbox(iup.Label("").SetAttribute("IMAGE", "logo-large"), text).SetAttributes("GAP=16, ALIGNMENT=ACENTER"),
+		iup.Hbox(iup.Fill(), help, version, closeButton).SetAttributes("GAP=8"),
+	).SetAttributes("NMARGIN=14x14, GAP=14"))
+	dlg.SetAttributes(`TITLE="About veza", DIALOGFRAME=YES, MINBOX=NO, MAXBOX=NO`)
+	iup.SetAttributeHandle(dlg, "PARENTDIALOG", iup.GetHandle("dlg"))
+	iup.SetAttributeHandle(dlg, "DEFAULTESC", closeButton)
+
+	help.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int {
+		showShortcuts()
+
+		return iup.DEFAULT
+	}))
+	version.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int {
+		iup.VersionShow()
+
+		return iup.DEFAULT
+	}))
+	closeButton.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int { return iup.CLOSE }))
+
+	iup.Popup(dlg, iup.CENTERPARENT, iup.CENTERPARENT)
+	iup.Destroy(dlg)
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/gen2brain/veza/internal/store"
@@ -16,12 +17,6 @@ func mainDialog() iup.Ihandle {
 		return iup.DEFAULT
 	}))
 	tree.SetCallback("RIGHTCLICK_CB", iup.RightClickFunc(treeMenu))
-	tree.SetAttribute("TIP", treeHint)
-	tree.SetCallback("TIPS_CB", iup.TipsFunc(func(_ iup.Ihandle, x, y int) int {
-		tree.SetAttribute("TIP", nodeTip(treeNode(iup.ConvertXYToPos(tree, x, y))))
-
-		return iup.DEFAULT
-	}))
 	tree.SetCallback("RENAME_CB", iup.RenameFunc(treeRenamed))
 	tree.SetCallback("DRAGDROP_CB", iup.DragDropFunc(treeDropped))
 	tree.SetCallback("SELECTION_CB", iup.SelectionFunc(func(iup.Ihandle, int, int) int {
@@ -49,14 +44,10 @@ func mainDialog() iup.Ihandle {
 	toolbar := iup.Hbox(
 		withIcon(button("New connection", func() { newNode(false) }), "add").SetAttribute("TIP", "Add a connection to the selected group"),
 		withIcon(button("New group", func() { newNode(true) }), "group").SetAttribute("TIP", "Add a group; its settings are inherited by everything inside it"),
-		withIcon(button("Import", func() {
-			menu := importMenu()
-			iup.Popup(menu, iup.MOUSEPOS, iup.MOUSEPOS)
-			iup.Destroy(menu)
-		}), "import").SetAttribute("TIP", "Bring in connections from Ásbrú, PAC Manager, PuTTY, Remmina or ~/.ssh/config"),
+		withIcon(menuButton("Import", importMenu), "import").SetAttribute("TIP", "Bring in connections from Ásbrú, PAC Manager, PuTTY, Remmina or ~/.ssh/config"),
 		iup.Label("").SetAttribute("SEPARATOR", "VERTICAL"),
 		withIcon(button("Connect", func() { connect(selectedNode()) }), "connect").SetAttribute("TIP", "Open the selected connection in a new tab (a double click does the same)"),
-		withIcon(button("Recent", recentMenu), "recent").SetAttribute("TIP", "Favourites and the connections opened last"),
+		withIcon(menuButton("Recent", recentMenu), "recent").SetAttribute("TIP", "Favourites and the connections opened last"),
 		withIcon(button("Local shell", func() { openShell("Shell", "", nil) }), "prompt").SetAttribute("TIP", "Open a shell on this computer in a new tab"),
 		iup.Label("").SetAttribute("SEPARATOR", "VERTICAL"),
 		quickConnect(),
@@ -133,6 +124,26 @@ func button(title string, action func()) iup.Ihandle {
 	b := iup.Button(title).SetAttributes("PADDING=6x3, CANFOCUS=NO, IMAGEPOSITION=LEFT, SPACING=6")
 	b.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int {
 		action()
+
+		return iup.DEFAULT
+	}))
+
+	return b
+}
+
+func popupBelow(anchor, menu iup.Ihandle) {
+	var x, y, w, h int
+	fmt.Sscanf(iup.GetAttribute(anchor, "SCREENPOSITION"), "%d,%d", &x, &y)
+	fmt.Sscanf(iup.GetAttribute(anchor, "RASTERSIZE"), "%dx%d", &w, &h)
+
+	iup.Popup(menu, x, y+h)
+	iup.Destroy(menu)
+}
+
+func menuButton(title string, menu func() iup.Ihandle) iup.Ihandle {
+	b := iup.Button(title).SetAttributes("PADDING=6x3, CANFOCUS=NO, IMAGEPOSITION=LEFT, SPACING=6")
+	b.SetCallback("ACTION", iup.ActionFunc(func(ih iup.Ihandle) int {
+		popupBelow(ih, menu())
 
 		return iup.DEFAULT
 	}))

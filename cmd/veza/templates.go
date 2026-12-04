@@ -22,7 +22,7 @@ var templates = []template{
 func templateButton(target iup.Ihandle) iup.Ihandle {
 	b := iup.Button("Insert a template...").SetAttributes("PADDING=6x2")
 	b.SetAttribute("TIP", "Adds ready-made rules for common prompts to the end of the list")
-	b.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int {
+	b.SetCallback("ACTION", iup.ActionFunc(func(ih iup.Ihandle) int {
 		var entries []iup.Ihandle
 
 		for _, t := range templates {
@@ -36,9 +36,7 @@ func templateButton(target iup.Ihandle) iup.Ihandle {
 			}))
 		}
 
-		menu := iup.Menu(entries...)
-		iup.Popup(menu, iup.MOUSEPOS, iup.MOUSEPOS)
-		iup.Destroy(menu)
+		popupBelow(ih, iup.Menu(entries...))
 
 		return iup.DEFAULT
 	}))

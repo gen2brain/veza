@@ -115,13 +115,11 @@ func quickEntries(open func(n *store.Node)) []iup.Ihandle {
 	return entries
 }
 
-func recentMenu() {
+func recentMenu() iup.Ihandle {
 	entries := quickEntries(connect)
 	if len(entries) == 0 {
 		entries = []iup.Ihandle{iup.MenuItem("Nothing opened yet").SetAttribute("ACTIVE", "NO")}
 	}
 
-	menu := iup.Menu(entries...)
-	iup.Popup(menu, iup.MOUSEPOS, iup.MOUSEPOS)
-	iup.Destroy(menu)
+	return iup.Menu(entries...)
 }

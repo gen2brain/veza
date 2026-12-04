@@ -176,11 +176,9 @@ func describe(n *store.Node) string {
 	return fmt.Sprintf("%s    %s://%s:%d", path, s.Protocol, target, s.Port)
 }
 
-const treeHint = "A double click opens a connection. A right click shows its menu; dragging moves it."
-
 func nodeTip(n *store.Node) string {
 	if n == nil {
-		return treeHint
+		return ""
 	}
 
 	if n.Kind == store.Group {
