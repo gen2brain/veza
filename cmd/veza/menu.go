@@ -130,6 +130,7 @@ func mainMenu() iup.Ihandle {
 
 	help := iup.Menu(entries(
 		&command{title: "Welcome", run: openWelcome},
+		&command{title: "Lua scripts", run: openScripts},
 		&command{title: "Keyboard shortcuts", key: "F1", mac: "Ctrl+?", run: showShortcuts},
 		&command{title: "About veza", run: showAbout},
 	)...)
@@ -387,23 +388,17 @@ func showAbout() {
 		iup.Link(licenseURL, "GNU General Public License version 3"),
 	).SetAttributes("GAP=6")
 
-	help := iup.Button("Help").SetAttributes("PADDING=14x4")
 	version := iup.Button("Version").SetAttributes("PADDING=14x4")
 	closeButton := iup.Button("Close").SetAttributes("PADDING=14x4")
 
 	dlg := iup.Dialog(iup.Vbox(
 		iup.Hbox(iup.Label("").SetAttribute("IMAGE", "logo-large"), text).SetAttributes("GAP=16, ALIGNMENT=ACENTER"),
-		iup.Hbox(iup.Fill(), help, version, closeButton).SetAttributes("GAP=8"),
+		iup.Hbox(iup.Fill(), version, closeButton).SetAttributes("GAP=8"),
 	).SetAttributes("NMARGIN=14x14, GAP=14"))
 	dlg.SetAttributes(`TITLE="About veza", DIALOGFRAME=YES, MINBOX=NO, MAXBOX=NO`)
 	iup.SetAttributeHandle(dlg, "PARENTDIALOG", iup.GetHandle("dlg"))
 	iup.SetAttributeHandle(dlg, "DEFAULTESC", closeButton)
 
-	help.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int {
-		showShortcuts()
-
-		return iup.DEFAULT
-	}))
 	version.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int {
 		iup.VersionShow()
 

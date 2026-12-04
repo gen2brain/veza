@@ -2,8 +2,11 @@ package main
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/gen2brain/iup-go/iup"
+
+	"github.com/gen2brain/veza"
 )
 
 const fence = "```"
@@ -71,7 +74,7 @@ Also: ` + "`veza.sessions()`" + `, ` + "`veza.connection(path):open()`" + `, ` +
 
 Local files and commands are allowed only when Preferences say so.
 
-[More on the project page](https://github.com/gen2brain/veza#scripts)`
+[The complete reference](scripts)`
 
 const helpVariables = `## Variables
 
@@ -92,8 +95,28 @@ func markdownText(markdown string, columns, lines int) iup.Ihandle {
 	text.SetAttribute("VISIBLECOLUMNS", columns)
 	text.SetAttribute("VISIBLELINES", lines)
 	text.SetAttribute("MARKDOWNVALUE", markdown)
+	followLinks(text)
 
 	return text
+}
+
+func followLinks(text iup.Ihandle) {
+	text.SetCallback("LINK_CB", iup.TextLinkFunc(func(_ iup.Ihandle, url string) int {
+		switch {
+		case url == "scripts":
+			if helpPopover != 0 {
+				helpPopover.SetAttribute("VISIBLE", "NO")
+			}
+
+			onMain(openScripts)
+
+			return iup.IGNORE
+		case strings.HasPrefix(url, "#"):
+			return iup.IGNORE
+		}
+
+		return iup.DEFAULT
+	}))
 }
 
 func helpButton(markdown string) iup.Ihandle {
@@ -150,8 +173,16 @@ veza keeps your SSH, Telnet, serial, RDP and VNC connections together, each in a
 }
 
 func openWelcome() {
+	openPage("Welcome", welcomeText())
+}
+
+func openScripts() {
+	openPage("Lua scripts", veza.Scripts)
+}
+
+func openPage(name, markdown string) {
 	for _, s := range sessions {
-		if s.page {
+		if s.page && s.name == name {
 			showTab(position(s))
 
 			return
@@ -159,9 +190,10 @@ func openWelcome() {
 	}
 
 	text := iup.Text().SetAttributes("MULTILINE=YES, READONLY=YES, FORMATTING=YES, WORDWRAP=YES, EXPAND=YES, BORDER=NO")
-	text.SetAttribute("MARKDOWNVALUE", welcomeText())
+	text.SetAttribute("MARKDOWNVALUE", markdown)
 	text.SetAttribute("PADDING", "16x12")
+	followLinks(text)
 
-	s := &session{name: "Welcome", title: "Welcome", view: text, icon: "help", page: true}
+	s := &session{name: name, title: name, view: text, icon: "help", page: true}
 	addSession(s)
 }
