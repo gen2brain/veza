@@ -788,3 +788,16 @@ func TestReplaceQuestion(t *testing.T) {
 		}
 	}
 }
+
+func TestShellQuote(t *testing.T) {
+	for in, want := range map[string]string{
+		"/home/u":              `'/home/u'`,
+		"/srv/my files":        `'/srv/my files'`,
+		"/tmp/it's":            `'/tmp/it'\''s'`,
+		"/x/$HOME/`id`; rm -r": `'/x/$HOME/` + "`id`" + `; rm -r'`,
+	} {
+		if got := shellQuote(in); got != want {
+			t.Errorf("%q: %s, want %s", in, got, want)
+		}
+	}
+}

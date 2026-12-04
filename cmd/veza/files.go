@@ -50,6 +50,10 @@ func countText(name string, done, total int64, _ time.Duration) string {
 	return fmt.Sprintf("%s, %d of %d", name, done, total)
 }
 
+func shellQuote(text string) string {
+	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
+}
+
 func replaceQuestion(names []string) string {
 	if len(names) == 1 {
 		return names[0] + " is already there. Replace it?"
@@ -183,7 +187,7 @@ func chooseFolder(title, directory string) string {
 	return iup.GetAttribute(dlg, "VALUE")
 }
 
-func newFilePane(title string, client *sshconn.Client, start string, closed func()) (*filePane, error) {
+func newFilePane(title string, client *sshconn.Client, start string, closed func(), typeIn func(text string)) (*filePane, error) {
 	files, err := client.Files()
 	if err != nil {
 		return nil, err
@@ -215,6 +219,7 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 		descending   bool
 		reading      int
 		stopJob      context.CancelFunc
+		downloaded   string
 	)
 
 	bar := iup.ProgressBar().SetAttributes("EXPAND=HORIZONTAL")
@@ -419,6 +424,7 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 			}
 
 			here := dir
+			downloaded = into
 
 			transfer(fmt.Sprintf("Download of %d items", len(list)), func(job context.Context) (int64, error) {
 				var sum int64
@@ -481,6 +487,7 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 		}
 
 		remote := path.Join(dir, e.Name())
+		downloaded = filepath.Dir(local)
 
 		transfer("Download of "+e.Name(), func(job context.Context) (int64, error) {
 			return sshconn.RemoteSize(job, files, remote)
@@ -689,6 +696,30 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 		return keep
 	}
 
+	target := func() string {
+		if e := selected(); e != nil {
+			return path.Join(dir, e.Name())
+		}
+
+		return dir
+	}
+
+	copyPath := func() {
+		clipboard := iup.Clipboard()
+		clipboard.SetAttribute("TEXT", target())
+		iup.Destroy(clipboard)
+		say("Copied " + target())
+	}
+
+	goThere := func() {
+		there := dir
+		if e := selected(); e != nil && e.IsDir() {
+			there = path.Join(dir, e.Name())
+		}
+
+		typeIn("cd " + shellQuote(there) + "\r")
+	}
+
 	toggleHidden := func() {
 		hidden = !hidden
 		arrange(names())
@@ -713,6 +744,14 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 			item("New folder...", folder),
 			item("Rename...", rename),
 			item("Delete", remove),
+			iup.Separator(),
+			item("Copy path", copyPath),
+			item("Go there in the terminal", goThere),
+			item("Open the download folder", func() { iup.Help(downloaded) }),
+		}
+
+		if downloaded == "" {
+			menu[len(menu)-1].SetAttribute("ACTIVE", "NO")
 		}
 
 		if count == 0 {
@@ -853,7 +892,12 @@ func (t *streamTab) toggleFiles() {
 		return
 	}
 
-	pane, err := newFilePane(t.title, client, iup.GetAttribute(t.term, "CURRENTDIR"), closePane)
+	pane, err := newFilePane(t.title, client, iup.GetAttribute(t.term, "CURRENTDIR"), closePane, func(text string) {
+		if t.typeIn != nil {
+			t.typeIn([]byte(text))
+			iup.SetFocus(t.term)
+		}
+	})
 	if err == nil && iup.GetAttribute(t.term, "CURRENTDIR") != "" {
 		pane.host, pane.pinned = iup.GetAttribute(t.term, "CURRENTHOST"), true
 	}
