@@ -37,6 +37,8 @@ type Prefs struct {
 	Tray bool `json:"tray"`
 	// CloseToTray keeps the application and its sessions running in the notification area when the window is closed.
 	CloseToTray bool `json:"close_to_tray"`
+	// StartHidden keeps the window hidden in the tray when the application is started at login.
+	StartHidden bool `json:"start_hidden"`
 
 	// TabTitle is the template of tab titles, with <NAME>, <WINDOW>, <USER>, <HOST> and <PORT>.
 	TabTitle string `json:"tab_title"`

@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -33,10 +34,48 @@ func (n *names) Set(v string) error {
 }
 
 func main() {
-	var start names
+	var (
+		start                        names
+		installEntry, uninstallEntry bool
+		atLogin                      bool
+	)
 
-	flag.Var(&start, "connect", "open the connection with this name or identifier at start, can be repeated")
+	flag.Var(&start, "connect", "Open the connection with this name or identifier at start, can be repeated.")
+	flag.BoolVar(&installEntry, "install", false, "Add veza to the desktop menu of this user and exit.")
+	flag.BoolVar(&uninstallEntry, "uninstall", false, "Remove veza from the desktop menu of this user and exit.")
+	flag.BoolVar(&atLogin, "autostart", false, "Started at login: stays in the tray when Preferences say so.")
+	flag.Usage = func() {
+		fmt.Fprintf(os.Stderr, "Usage: %s [<flags>]\n", appName)
+
+		for _, name := range []string{"connect", "install", "uninstall", "autostart"} {
+			f := flag.Lookup(name)
+
+			arg := ""
+			if name == "connect" {
+				arg = " <name>"
+			}
+
+			fmt.Fprintf(os.Stderr, "    --%s%s\n    \t%v\n", f.Name, arg, f.Usage)
+		}
+	}
 	flag.Parse()
+
+	switch {
+	case installEntry, uninstallEntry:
+		action, done := install, "Added veza to the desktop menu."
+		if uninstallEntry {
+			action, done = uninstall, "Removed veza from the desktop menu."
+		}
+
+		if err := action(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+
+		fmt.Println(done)
+
+		return
+	}
 
 	iup.Open()
 	defer iup.Close()
@@ -96,7 +135,8 @@ func main() {
 	}
 
 	state := loadState()
-	showMain(dlg, state)
+	hidden := atLogin && settings.StartHidden && settings.Tray
+	showMain(dlg, state, hidden)
 
 	for _, s := range sessions {
 		fill(s.focus)
@@ -104,6 +144,10 @@ func main() {
 
 	fillTree()
 	addTray()
+
+	if hidden && (tray == 0 || tray.GetAttribute("AVAILABLE") != "YES") {
+		showWindow()
+	}
 	loadEngine()
 
 	if len(sessions) > 0 {

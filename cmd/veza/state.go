@@ -137,11 +137,15 @@ func clampToScreens(x, y int) (int, int) {
 	return x, y
 }
 
-func showMain(dlg iup.Ihandle, s appState) {
+func showMain(dlg iup.Ihandle, s appState, hidden bool) {
 	w := s.Window
 
 	if !settings.RememberWindow || w.Width < 200 || w.Height < 150 {
-		iup.Show(dlg)
+		if hidden {
+			iup.Map(dlg)
+		} else {
+			iup.Show(dlg)
+		}
 
 		return
 	}
@@ -156,10 +160,13 @@ func showMain(dlg iup.Ihandle, s appState) {
 		iup.GetHandle("split").SetAttribute("VALUE", w.Tree)
 	}
 
-	if w.Maximized {
+	switch {
+	case hidden:
+		iup.Map(dlg)
+	case w.Maximized:
 		dlg.SetAttribute("PLACEMENT", "MAXIMIZED")
 		iup.Show(dlg)
-	} else {
+	default:
 		x, y := clampToScreens(w.X, w.Y)
 		iup.ShowXY(dlg, x, y)
 	}

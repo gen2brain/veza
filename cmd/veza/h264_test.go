@@ -532,3 +532,78 @@ func TestPhysicalKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestDesktopEntry(t *testing.T) {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		t.Skip("freedesktop entries")
+	}
+
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	exe, err := executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := install(); err != nil {
+		t.Fatal(err)
+	}
+
+	desktop, icon, _ := installPaths()
+
+	data, err := os.ReadFile(desktop)
+	if err != nil || !strings.Contains(string(data), "\nExec="+execQuote(exe)+"\n") || strings.Contains(string(data), "\nExec=veza\n") {
+		t.Errorf("desktop entry %q %v", data, err)
+	}
+
+	if svg, err := os.ReadFile(icon); err != nil || !bytes.Equal(svg, svgLogo) {
+		t.Errorf("icon %v", err)
+	}
+
+	if autostartEnabled() {
+		t.Error("autostart on before it was set")
+	}
+
+	if err := setAutostart(true); err != nil || !autostartEnabled() {
+		t.Fatalf("autostart on: %v", err)
+	}
+
+	path, _ := autostartPath()
+
+	data, _ = os.ReadFile(path)
+	if !strings.Contains(string(data), "\nExec="+execQuote(exe)+" "+autostartFlag+"\n") || !strings.HasSuffix(string(data), "X-GNOME-Autostart-enabled=true\n") {
+		t.Errorf("autostart entry %q", data)
+	}
+
+	if err := setAutostart(false); err != nil || autostartEnabled() {
+		t.Errorf("autostart off: %v", err)
+	}
+
+	if err := setAutostart(false); err != nil {
+		t.Errorf("autostart off twice: %v", err)
+	}
+
+	if err := uninstall(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, p := range []string{desktop, icon} {
+		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s left: %v", p, err)
+		}
+	}
+
+	for in, want := range map[string]string{
+		"/usr/bin/veza":         "/usr/bin/veza",
+		"/opt/my apps/veza":     `"/opt/my apps/veza"`,
+		`/tmp/a"b$c/veza`:       `"/tmp/a\"b\$c/veza"`,
+		"/home/x/go/bin/veza":   "/home/x/go/bin/veza",
+		"/tmp/back`tick/veza":   "\"/tmp/back\\`tick/veza\"",
+		`C:\Program Files\veza`: `"C:\\Program Files\\veza"`,
+	} {
+		if got := execQuote(in); got != want {
+			t.Errorf("quote %q: %q, want %q", in, got, want)
+		}
+	}
+}

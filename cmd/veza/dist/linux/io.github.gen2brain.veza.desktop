@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=veza
+GenericName=Connection manager
+Comment=SSH, Telnet, serial, RDP and VNC connections
+Exec=veza
+Icon=io.github.gen2brain.veza
+Terminal=false
+Type=Application
+StartupNotify=true
+Categories=Network;RemoteAccess;
+Keywords=ssh;telnet;rdp;vnc;serial;terminal;remote;

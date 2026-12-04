@@ -212,6 +212,9 @@ func showSettings() {
 	closeToTray := toggle(settings.CloseToTray)
 	notifySessions := toggle(settings.Notify)
 	notifySessions.SetAttribute("TIP", "A lost or ended connection, a finished transfer and the per-tab alerts are announced when the tab or the window is not in view")
+	atLogin := toggle(autostartEnabled())
+	startHidden := toggle(settings.StartHidden)
+	startHidden.SetAttribute("TIP", "Started at login, veza shows only its icon in the notification area")
 	restoreTabs := toggle(settings.RestoreTabs)
 	restoreTabs.SetAttribute("TIP", "The saved connections that were open when veza was closed are opened again at start")
 	confirmTab := toggle(settings.ConfirmTabClose)
@@ -335,7 +338,8 @@ func showSettings() {
 			frame("Notification area", "Show an icon", trayIcon, "Keep running when the window is closed", closeToTray, "Desktop notifications", notifySessions),
 		).SetAttributes("GAP=10")},
 		{"Sessions", "Opening and closing tabs.", iup.Vbox(
-			frame("At start", "Local shell", startShell, "Reopen the tabs of the last run", restoreTabs),
+			frame("At start", "Start at login", atLogin, "Start hidden in the tray", startHidden,
+				"Local shell", startShell, "Reopen the tabs of the last run", restoreTabs),
 			frame("Closing", "Ask before closing sessions", confirmClose, "Ask before closing a connected tab", confirmTab),
 			frame("Quick connect", "Protocol", quickProtocol),
 		).SetAttributes("GAP=10")},
@@ -401,6 +405,13 @@ func showSettings() {
 		next.CloseToTray = isOn(closeToTray)
 		next.Notify = isOn(notifySessions)
 		next.RestoreTabs = isOn(restoreTabs)
+		next.StartHidden = isOn(startHidden)
+
+		if on := isOn(atLogin); on != autostartEnabled() {
+			if err := setAutostart(on); err != nil {
+				iup.MessageError(iup.GetDialog(atLogin), "Start at login was not changed: "+err.Error())
+			}
+		}
 		next.ConfirmTabClose = isOn(confirmTab)
 		next.RememberWindow = isOn(rememberWindow)
 		next.QuickProtocol = picked(quickProtocol, prefs.QuickProtocols)
