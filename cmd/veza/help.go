@@ -136,7 +136,7 @@ veza keeps your SSH, Telnet, serial, RDP and VNC connections together, each in a
 - **New connection** (%s) adds a connection to the selected group; a **New group** holds connections that share settings, which everything inside it inherits.
 - **Quick connect** (%s): type `+"`user@host`"+` and press Enter; `+"`rdp://host`"+`, `+"`vnc://host`"+` or
   `+"`telnet://host`"+` open other protocols.
-- **Import** connections from Ásbrú and PAC Manager, PuTTY, Remmina or `+"`~/.ssh/config`"+` in the **Connection** menu.
+- **Import...** in the **Connection** menu brings connections over from mRemoteNG, MobaXterm, RDCMan, Remote Desktop files, Ásbrú and PAC Manager, PuTTY, Remmina or an SSH config file.
 - **Local shell** (%s) opens a terminal on this computer.
 
 ## Good to know

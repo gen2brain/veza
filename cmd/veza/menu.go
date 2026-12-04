@@ -87,7 +87,7 @@ func mainMenu() iup.Ihandle {
 	connection := iup.Menu(entries(
 		&command{title: "New connection", key: "Ctrl+Shift+N", mac: "Ctrl+N", run: func() { newNode(false) }},
 		&command{title: "New group", run: func() { newNode(true) }},
-		iup.Submenu("Import", importMenu()),
+		&command{title: "Import...", run: showImport},
 		iup.Separator(),
 		&command{title: "Connect", run: func() { connect(selectedNode()) }},
 		&command{title: "Quick connect", key: "Ctrl+Shift+L", mac: "Ctrl+L", run: func() { iup.SetFocus(iup.GetHandle("quick")) }},

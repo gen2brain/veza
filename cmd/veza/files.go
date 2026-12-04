@@ -61,8 +61,13 @@ func (p *filePane) track(dir, host string) {
 	}
 }
 
-func chooseFolder(title string) string {
-	dlg := iup.FileDlg().SetAttributes("DIALOGTYPE=DIR, NOCHANGEDIR=YES").SetAttribute("TITLE", title)
+func chooseFolder(title, directory string) string {
+	dlg := iup.FileDlg().SetAttributes("DIALOGTYPE=DIR, SHOWHIDDEN=YES, NOCHANGEDIR=YES").SetAttribute("TITLE", title)
+
+	if info, err := os.Stat(directory); err == nil && info.IsDir() {
+		dlg.SetAttribute("DIRECTORY", directory)
+	}
+
 	iup.SetAttributeHandle(dlg, "PARENTDIALOG", iup.GetHandle("dlg"))
 
 	defer iup.Destroy(dlg)
@@ -216,7 +221,7 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 		var local string
 
 		if e.IsDir() {
-			if local = chooseFolder("Download " + e.Name() + " into"); local != "" {
+			if local = chooseFolder("Download "+e.Name()+" into", ""); local != "" {
 				local = filepath.Join(local, e.Name())
 			}
 		} else {
@@ -320,7 +325,7 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 			item("Refresh", func() { p.open(dir) }),
 			item("Download...", download),
 			item("Upload a file...", func() { upload(chooseFile("Upload a file", "")) }),
-			item("Upload a folder...", func() { upload(chooseFolder("Upload a folder")) }),
+			item("Upload a folder...", func() { upload(chooseFolder("Upload a folder", "")) }),
 			iup.Separator(),
 			item("New folder...", folder),
 			item("Rename...", rename),
