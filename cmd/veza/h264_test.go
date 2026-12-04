@@ -773,3 +773,18 @@ func TestTransferText(t *testing.T) {
 		t.Errorf("count: %q", got)
 	}
 }
+
+func TestReplaceQuestion(t *testing.T) {
+	for _, c := range []struct {
+		names []string
+		want  string
+	}{
+		{[]string{"a.txt"}, "a.txt is already there. Replace it?"},
+		{[]string{"a", "b"}, "2 of these are already there: a, b. Replace them?"},
+		{[]string{"a", "b", "c", "d", "e", "f", "g"}, "7 of these are already there: a, b, c, d, e and 2 more. Replace them?"},
+	} {
+		if got := replaceQuestion(c.names); got != c.want {
+			t.Errorf("%v: %q", c.names, got)
+		}
+	}
+}

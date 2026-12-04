@@ -50,6 +50,24 @@ func countText(name string, done, total int64, _ time.Duration) string {
 	return fmt.Sprintf("%s, %d of %d", name, done, total)
 }
 
+func replaceQuestion(names []string) string {
+	if len(names) == 1 {
+		return names[0] + " is already there. Replace it?"
+	}
+
+	shown := names
+	if len(shown) > 5 {
+		shown = shown[:5]
+	}
+
+	text := fmt.Sprintf("%d of these are already there: %s", len(names), strings.Join(shown, ", "))
+	if len(names) > len(shown) {
+		text += fmt.Sprintf(" and %d more", len(names)-len(shown))
+	}
+
+	return text + ". Replace them?"
+}
+
 func itemCount(shown, hidden int) string {
 	text := fmt.Sprintf("%d items", shown)
 	if hidden > 0 {
@@ -471,33 +489,99 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 		})
 	}
 
-	upload := func(local string) {
-		if local == "" {
+	upload := func(locals ...string) {
+		var list []string
+
+		for _, local := range locals {
+			if local != "" {
+				list = append(list, local)
+			}
+		}
+
+		if len(list) == 0 {
 			return
 		}
 
-		remote := path.Join(dir, filepath.Base(local))
+		here := dir
+
+		what := "Upload of " + filepath.Base(list[0])
+		if len(list) > 1 {
+			what = fmt.Sprintf("Upload of %d items", len(list))
+		}
 
 		go func() {
-			_, err := files.Stat(remote)
+			var there []string
+
+			for _, local := range list {
+				if _, err := files.Stat(path.Join(here, filepath.Base(local))); err == nil {
+					there = append(there, filepath.Base(local))
+				}
+			}
 
 			onMain(func() {
 				if ctx.Err() != nil {
 					return
 				}
 
-				if err == nil && iup.Alarm("Upload", filepath.Base(local)+" is already there. Replace it?", "Cancel", "Replace", "") != 2 {
+				if len(there) > 0 && iup.Alarm("Upload", replaceQuestion(there), "Cancel", "Replace", "") != 2 {
 					return
 				}
 
-				transfer("Upload of "+filepath.Base(local), func(context.Context) (int64, error) {
-					return sshconn.LocalSize(local)
+				transfer(what, func(context.Context) (int64, error) {
+					var sum int64
+
+					for _, local := range list {
+						n, err := sshconn.LocalSize(local)
+						if err != nil {
+							return 0, err
+						}
+
+						sum += n
+					}
+
+					return sum, nil
 				}, func(job context.Context, progress func(string, int64)) error {
-					return sshconn.Upload(job, files, local, remote, progress)
+					var base int64
+
+					for _, local := range list {
+						var last int64
+
+						if err := sshconn.Upload(job, files, local, path.Join(here, filepath.Base(local)), func(name string, done int64) {
+							last = done
+							progress(name, base+done)
+						}); err != nil {
+							return err
+						}
+
+						base += last
+					}
+
+					return nil
 				})
 			})
 		}()
 	}
+
+	var dropped []string
+
+	table.SetCallback("MAP_CB", iup.MapFunc(func(ih iup.Ihandle) int {
+		ih.SetAttribute("DROPFILESTARGET", "YES")
+
+		return iup.DEFAULT
+	}))
+
+	table.SetCallback("DROPFILES_CB", iup.DropFilesFunc(func(_ iup.Ihandle, name string, num, _, _ int) int {
+		dropped = append(dropped, name)
+
+		if num == 0 {
+			list := dropped
+			dropped = nil
+
+			onMain(func() { upload(list...) })
+		}
+
+		return iup.DEFAULT
+	}))
 
 	remove := func() {
 		list := chosen()
@@ -726,7 +810,7 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 	).SetAttributes("NGAP=4, ALIGNMENT=ACENTER")
 
 	actionBar := iup.Hbox(
-		button("Actions", actions).SetAttribute("TIP", "Download, upload, new folder, rename, delete, hidden files (also a right click in the list)"),
+		button("Actions", actions).SetAttribute("TIP", "Download, upload, new folder, rename, delete, hidden files (also a right click in the list); drop files on the list to upload them"),
 		p.follow,
 		iup.Fill(),
 		button("Close", closed).SetAttribute("TIP", "Close the file pane; a running transfer is stopped"),
