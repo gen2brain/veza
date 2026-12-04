@@ -4,10 +4,10 @@ go 1.26.0
 
 require (
 	github.com/gen2brain/alsa v0.6.0
-	github.com/gen2brain/coreaudio v0.1.0
+	github.com/gen2brain/coreaudio v0.1.1
 	github.com/gen2brain/folio v0.3.2
 	github.com/gen2brain/h264 v0.1.3
-	github.com/gen2brain/hwdec v0.1.0
+	github.com/gen2brain/hwdec v0.1.1
 	github.com/gen2brain/hwdec/vaapi v0.1.0
 	github.com/gen2brain/iup-go/iup v0.41.1
 	github.com/gen2brain/jpegn v0.7.2
