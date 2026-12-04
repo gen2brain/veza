@@ -465,6 +465,10 @@ func (t *streamTab) serve(ctx context.Context, s stream, rules []expect.Rule, fi
 			if n > 0 {
 				t.output(buf[:n])
 				t.feedTaps(buf[:n])
+
+				if !t.fresh.Swap(true) {
+					onMain(func() { markFresh(t.session) })
+				}
 				heard.Store(time.Now().Unix())
 
 				if t.alertOutput.Load() && !t.alerted.Swap(true) {

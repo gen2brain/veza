@@ -33,10 +33,10 @@ func mainDialog() iup.Ihandle {
 		for _, s := range sessions {
 			if s.view == current {
 				iup.SetFocus(s.focus)
+				looked(s)
 			}
 		}
 		updateStatus()
-		seen()
 
 		return iup.DEFAULT
 	}))

@@ -55,6 +55,7 @@ type session struct {
 	flags    func() []string
 	scripted func(ctx context.Context) *script.Session
 	rang     atomic.Bool
+	fresh    atomic.Bool
 	keep     keeper
 	keyboard atomic.Bool
 }

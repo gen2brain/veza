@@ -48,10 +48,38 @@ func watching(s *session) bool {
 	return focused == iup.GetHandle("dlg") && pos >= 0 && pos == tabs.GetInt("VALUEPOS")
 }
 
+const freshColor = "40 120 220"
+
+func markFresh(s *session) {
+	tabs := iup.GetHandle("tabs")
+
+	pos := position(s)
+	if pos < 0 {
+		return
+	}
+
+	if pos == tabs.GetInt("VALUEPOS") {
+		s.fresh.Store(false)
+
+		return
+	}
+
+	iup.SetAttributeId(tabs, "TABFORECOLOR", pos, freshColor)
+}
+
 func seen() {
 	if pos := iup.GetHandle("tabs").GetInt("VALUEPOS"); pos >= 0 && pos < len(sessions) {
-		s := sessions[pos]
+		looked(sessions[pos])
+	}
+}
+
+func looked(s *session) {
+	if pos := position(s); pos >= 0 {
 		s.alerted.Store(false)
+
+		if s.fresh.Swap(false) {
+			iup.SetAttributeId(iup.GetHandle("tabs"), "TABFORECOLOR", pos, nil)
+		}
 
 		if s.rang.Swap(false) {
 			retitle(s)
