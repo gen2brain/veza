@@ -27,10 +27,14 @@ func leaves(nodes []*store.Node) int {
 	return total
 }
 
-func importInto(title, where string, read func() ([]*store.Node, error)) {
+var errImportCanceled = errors.New("import canceled")
+
+func importInto(title, where string, passwords map[string]string, read func() ([]*store.Node, error)) {
 	nodes, err := read()
 
 	switch {
+	case errors.Is(err, errImportCanceled):
+		return
 	case errors.Is(err, fs.ErrNotExist):
 		iup.Message(appName, fmt.Sprintf("Nothing to import: %s does not exist.", where))
 
@@ -52,11 +56,34 @@ func importInto(title, where string, read func() ([]*store.Node, error)) {
 		return
 	}
 
+	note := "Passwords are not imported."
+
+	if len(passwords) > 0 {
+		note = keepImported(passwords)
+	}
+
 	save()
 	fillTree()
 	updateStatus()
 
-	iup.Message(appName, fmt.Sprintf("%d connections were imported into the group \"%s\". Passwords are not imported.", leaves(nodes), title))
+	iup.Message(appName, fmt.Sprintf("%d connections were imported into the group \"%s\". %s", leaves(nodes), title, note))
+}
+
+func keepImported(passwords map[string]string) string {
+	if missing := keyringMissing(); missing != "" {
+		return "Passwords are not imported: " + missing
+	}
+
+	kept := 0
+
+	for id, password := range passwords {
+		if n := connections.Find(id); n != nil && savePassword(id, password) == nil {
+			n.Password = store.Keyring
+			kept++
+		}
+	}
+
+	return fmt.Sprintf("%d passwords were put into the keyring.", kept)
 }
 
 func importMenu() iup.Ihandle {
@@ -77,13 +104,44 @@ func importMenu() iup.Ihandle {
 				}
 			}
 
-			importInto("Ásbrú", file, func() ([]*store.Node, error) { return importer.Asbru(file) })
+			importInto("Ásbrú", file, nil, func() ([]*store.Node, error) { return importer.Asbru(file) })
 		}),
 		item("PuTTY sessions", func() {
-			importInto("PuTTY", putty, func() ([]*store.Node, error) { return importer.PuTTY(putty) })
+			importInto("PuTTY", putty, nil, func() ([]*store.Node, error) { return importer.PuTTY(putty) })
 		}),
 		item("Remmina profiles", func() {
-			importInto("Remmina", remmina, func() ([]*store.Node, error) { return importer.Remmina(remmina) })
+			importInto("Remmina", remmina, nil, func() ([]*store.Node, error) { return importer.Remmina(remmina) })
+		}),
+		item("mRemoteNG...", func() {
+			file := chooseFile("mRemoteNG connections (confCons.xml)", home)
+			if file == "" {
+				return
+			}
+
+			passwords := map[string]string{}
+
+			importInto("mRemoteNG", file, passwords, func() ([]*store.Node, error) {
+				master := ""
+
+				for {
+					nodes, err := importer.MRemoteNG(file, master, func(id, password string) { passwords[id] = password })
+					if !errors.Is(err, importer.ErrMasterPassword) {
+						return nodes, err
+					}
+
+					label := "Master password of " + filepath.Base(file)
+					if master != "" {
+						label = "That was not it. " + label
+					}
+
+					value, ok := askText("mRemoteNG", label, true)
+					if !ok {
+						return nil, errImportCanceled
+					}
+
+					master = value
+				}
+			})
 		}),
 		item("Remote Desktop files...", func() {
 			files := chooseFiles("Remote Desktop files", home, "*.rdp;*.RDP", "Remote Desktop files (.rdp)")
@@ -91,7 +149,7 @@ func importMenu() iup.Ihandle {
 				return
 			}
 
-			importInto("Remote Desktop files", files[0], func() ([]*store.Node, error) {
+			importInto("Remote Desktop files", files[0], nil, func() ([]*store.Node, error) {
 				var nodes []*store.Node
 
 				var first error
@@ -114,7 +172,7 @@ func importMenu() iup.Ihandle {
 		}),
 		item("SSH config...", func() {
 			if file := chooseFile("SSH client configuration", filepath.Join(home, ".ssh")); file != "" {
-				importInto("SSH config", file, func() ([]*store.Node, error) { return importer.SSHConfig(file) })
+				importInto("SSH config", file, nil, func() ([]*store.Node, error) { return importer.SSHConfig(file) })
 			}
 		}),
 	)

@@ -1,9 +1,19 @@
 package importer
 
 import (
+	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/md5"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha1"
+	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"unicode/utf16"
 
@@ -399,5 +409,135 @@ func TestRDPFile(t *testing.T) {
 
 	if _, err := RDPFile(filepath.Join(dir, "empty.rdp")); err == nil {
 		t.Error("a file without an address was accepted")
+	}
+}
+
+func mrngSeal(t *testing.T, password string, iterations int, plain string) string {
+	t.Helper()
+
+	salt, nonce := make([]byte, 16), make([]byte, 16)
+	rand.Read(salt)
+	rand.Read(nonce)
+
+	key, err := pbkdf2.Key(sha1.New, password, salt, iterations, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	block, _ := aes.NewCipher(key)
+	gcm, _ := cipher.NewGCMWithNonceSize(block, 16)
+
+	return base64.StdEncoding.EncodeToString(append(append(salt, nonce...), gcm.Seal(nil, nonce, []byte(plain), salt)...))
+}
+
+func mrngLegacySeal(password, plain string) string {
+	key := md5.Sum([]byte(password))
+	block, _ := aes.NewCipher(key[:])
+
+	pad := aes.BlockSize - len(plain)%aes.BlockSize
+	data := append([]byte(plain), bytes.Repeat([]byte{byte(pad)}, pad)...)
+	iv := make([]byte, 16)
+	rand.Read(iv)
+
+	out := make([]byte, len(data))
+	cipher.NewCBCEncrypter(block, iv).CryptBlocks(out, data)
+
+	return base64.StdEncoding.EncodeToString(append(iv, out...))
+}
+
+func mrngNodes(t *testing.T, seal func(string) string) string {
+	t.Helper()
+
+	return `<Node Name="Top" Type="Connection" Hostname="top.example" Protocol="SSH2" Port="22" Username="own" InheritUsername="true"/>
+<Node Name="Office" Type="Container" Username="team" Domain="CORP" Password="` + seal("shared") + `" Protocol="RDP" Port="3389">
+  <PluginData Plugin="x">ignored</PluginData>
+  <Node Name="Desk" Type="Connection" Hostname="desk.example" Protocol="RDP" Port="3390" InheritUsername="true" InheritDomain="true" InheritPassword="true"/>
+  <Node Name="Lab" Type="Container" Username="lab" InheritProtocol="true">
+    <Node Name="Switch" Type="Connection" Hostname="10.0.0.2" Protocol="Telnet" Port="23" Username="admin" Password="` + seal("enable") + `"/>
+    <Node Name="Screen" Type="Connection" Hostname="10.0.0.3" Protocol="VNC" Port="5901" InheritUsername="True"/>
+    <Node Name="Old" Type="Connection" Hostname="10.0.0.4" Protocol="SSH1" Port="22"/>
+  </Node>
+  <Node Name="Web" Type="Connection" Hostname="intranet" Protocol="HTTPS" Port="443"/>
+  <Node Name="Empty" Type="Container"><Node Name="Site" Type="Connection" Hostname="site" Protocol="HTTP"/></Node>
+  <Node Name="Nowhere" Type="Connection" Hostname="" Protocol="RDP"/>
+</Node>`
+}
+
+func TestMRemoteNG(t *testing.T) {
+	dir := t.TempDir()
+	seal := func(password string) func(string) string {
+		return func(plain string) string { return mrngSeal(t, password, 1000, plain) }
+	}
+
+	root := func(attrs, body string) string {
+		return `<?xml version="1.0" encoding="utf-8"?>` + "\n" + `<mrng:Connections xmlns:mrng="http://mremoteng.org" Name="Connections" ` + attrs + `>` + body + `</mrng:Connections>`
+	}
+
+	write(t, dir, "default.xml", root(`EncryptionEngine="AES" BlockCipherMode="GCM" KdfIterations="1000" FullFileEncryption="false" Protected="`+seal("mR3m")("ThisIsNotProtected")+`" ConfVersion="2,8"`, mrngNodes(t, seal("mR3m"))))
+	write(t, dir, "master.xml", root(`EncryptionEngine="AES" BlockCipherMode="GCM" KdfIterations="1000" FullFileEncryption="false" Protected="`+seal("s3cret")("ThisIsProtected")+`" ConfVersion="2.9"`, mrngNodes(t, seal("s3cret"))))
+	write(t, dir, "full.xml", root(`EncryptionEngine="AES" BlockCipherMode="GCM" KdfIterations="1000" FullFileEncryption="true" Protected="`+seal("mR3m")("ThisIsNotProtected")+`" ConfVersion="2.6"`, seal("mR3m")(mrngNodes(t, seal("mR3m")))))
+	write(t, dir, "ccm.xml", root(`EncryptionEngine="AES" BlockCipherMode="CCM" KdfIterations="1000" FullFileEncryption="false" ConfVersion="2.6"`, mrngNodes(t, seal("mR3m"))))
+	write(t, dir, "legacy.xml", mrngLegacySeal("mR3m", root(`ConfVersion="2.5"`, mrngNodes(t, func(s string) string { return mrngLegacySeal("mR3m", s) }))))
+
+	check := func(file, password string, wantSecrets bool) {
+		t.Helper()
+
+		secrets := map[string]string{}
+
+		nodes, err := MRemoteNG(filepath.Join(dir, file), password, func(id, pw string) { secrets[id] = pw })
+		if err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+
+		if len(nodes) != 2 || nodes[0].Name != "Top" || nodes[1].Kind != store.Group || nodes[1].Name != "Office" {
+			t.Fatalf("%s: top level %v", file, nodes)
+		}
+
+		top, office := nodes[0], nodes[1]
+		if top.Protocol != "ssh" || top.User != "own" || top.Port != 0 {
+			t.Errorf("%s: a node directly under the root inherits nothing: %+v", file, top.Settings)
+		}
+
+		if len(office.Children) != 2 || office.Children[1].Kind != store.Group || len(office.Children[1].Children) != 3 {
+			t.Fatalf("%s: Office has %d children", file, len(office.Children))
+		}
+
+		desk, lab := office.Children[0], office.Children[1].Children
+		if desk.Protocol != "rdp" || desk.User != "team" || desk.Domain != "CORP" || desk.Port != 3390 {
+			t.Errorf("%s: desk %+v", file, desk.Settings)
+		}
+
+		if sw := lab[0]; sw.Protocol != "telnet" || sw.User != "admin" || sw.Port != 0 {
+			t.Errorf("%s: switch %+v", file, sw.Settings)
+		}
+
+		if screen := lab[1]; screen.Protocol != "vnc" || screen.User != "lab" || screen.Port != 5901 {
+			t.Errorf("%s: screen %+v", file, screen.Settings)
+		}
+
+		if old := lab[2]; old.Protocol != "ssh" {
+			t.Errorf("%s: SSH1 %+v", file, old.Settings)
+		}
+
+		want := map[string]string{}
+		if wantSecrets {
+			want = map[string]string{desk.ID: "shared", lab[0].ID: "enable"}
+		}
+
+		if !reflect.DeepEqual(secrets, want) {
+			t.Errorf("%s: passwords %v, want %v", file, secrets, want)
+		}
+	}
+
+	check("default.xml", "", true)
+	check("master.xml", "s3cret", true)
+	check("full.xml", "", true)
+	check("ccm.xml", "", false)
+	check("legacy.xml", "", false)
+
+	for _, password := range []string{"", "wrong"} {
+		if _, err := MRemoteNG(filepath.Join(dir, "master.xml"), password, nil); !errors.Is(err, ErrMasterPassword) {
+			t.Errorf("master password %q: %v", password, err)
+		}
 	}
 }
