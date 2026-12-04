@@ -100,6 +100,9 @@ func (d *display) loop(ctx context.Context, reconnect bool, once func() int) {
 
 	for {
 		began := time.Now()
+
+		d.setPhase("connecting")
+
 		outcome := once()
 
 		if ctx.Err() != nil {
@@ -118,8 +121,18 @@ func (d *display) loop(ctx context.Context, reconnect bool, once func() int) {
 
 		retrying = reconnect && (outcome == displayDropped || retrying && outcome == displayFailed)
 
+		switch outcome {
+		case displayFailed:
+			d.setPhase("failed")
+		case displayDropped:
+			d.setPhase("connection lost")
+		default:
+			d.setPhase("ended")
+		}
+
 		if retrying {
 			d.say(fmt.Sprintf("%s\nConnecting again in %d seconds; press Enter or click to do it now.", last, int(delay.Seconds())))
+			d.retryAfter(delay)
 			timer = time.After(delay)
 			delay = min(2*delay, retryLimit)
 		} else {
@@ -159,6 +172,23 @@ func (d *display) tell(body string) {
 func newDisplay(title, message string) *display {
 	canvas := iup.Canvas().SetAttributes("EXPAND=YES, BORDER=NO, CANFOCUS=YES")
 	d := &display{session: &session{name: title, title: title, view: canvas, icon: "monitor"}, canvas: canvas, message: message, wake: make(chan struct{}, 1)}
+	d.summary = func() string {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+
+		if d.width == 0 {
+			return ""
+		}
+
+		return fmt.Sprintf("%d×%d", d.width, d.height)
+	}
+	d.flags = func() []string {
+		if d.locked {
+			return []string{"view only"}
+		}
+
+		return nil
+	}
 
 	d.frame = func(f func(pix []byte, width, height int)) {
 		d.mu.Lock()
@@ -496,7 +526,7 @@ func (d *display) saveScreenshot() {
 		return
 	}
 
-	iup.GetHandle("status").SetAttribute("TITLE", "Screenshot saved to "+file)
+	say("Screenshot saved to " + file)
 }
 
 func (d *display) copyScreenshot() {
@@ -511,7 +541,7 @@ func (d *display) copyScreenshot() {
 	iup.Destroy(clipboard)
 	iup.Destroy(shot)
 
-	iup.GetHandle("status").SetAttribute("TITLE", "Screenshot copied to the clipboard")
+	say("Screenshot copied to the clipboard")
 }
 
 func (d *display) shots() []action {

@@ -14,8 +14,6 @@ import (
 
 var (
 	errH264Format = errors.New("H.264 picture that is not 8-bit 4:2:0")
-	h264Frames    atomic.Int64
-	h264Hardware  atomic.Int64
 
 	newSliceDecoder = hwdec.NewSliceDecoder
 
@@ -37,10 +35,15 @@ const (
 	maxReplay     = 64 << 20
 )
 
+type h264Counts struct {
+	frames, hardware atomic.Int64
+}
+
 type avcDecoder struct {
-	d     *avc.Decoder
-	accel *accelerator
-	img   hwdec.Image
+	d      *avc.Decoder
+	accel  *accelerator
+	img    hwdec.Image
+	counts *h264Counts
 
 	since [][]byte
 	size  int
@@ -48,22 +51,24 @@ type avcDecoder struct {
 }
 
 func newAVC() (rdp.H264Decoder, error) {
-	return &avcDecoder{d: &avc.Decoder{Threads: 1}}, nil
+	return &avcDecoder{d: &avc.Decoder{Threads: 1}, counts: new(h264Counts)}, nil
 }
 
-func newH264() (rdp.H264Decoder, error) {
-	if !hardwareH264() {
-		return newAVC()
+func newH264(counts *h264Counts) func() (rdp.H264Decoder, error) {
+	return func() (rdp.H264Decoder, error) {
+		if !hardwareH264() {
+			return &avcDecoder{d: &avc.Decoder{Threads: 1}, counts: counts}, nil
+		}
+
+		a := &accelerator{open: newSliceDecoder, all: map[hwdec.Config]hwdec.SliceDecoder{}}
+
+		return &avcDecoder{d: &avc.Decoder{Threads: 1, Accel: a}, accel: a, counts: counts}, nil
 	}
-
-	a := &accelerator{open: newSliceDecoder, all: map[hwdec.Config]hwdec.SliceDecoder{}}
-
-	return &avcDecoder{d: &avc.Decoder{Threads: 1, Accel: a}, accel: a}, nil
 }
 
 func (a *avcDecoder) Decode(data []byte) (*image.YCbCr, error) {
 	if a.accel == nil {
-		return counted(a.decode(data))
+		return a.counted(a.decode(data))
 	}
 
 	a.record(data)
@@ -71,18 +76,18 @@ func (a *avcDecoder) Decode(data []byte) (*image.YCbCr, error) {
 	out, err := a.decode(data)
 	if a.accel.err == nil {
 		if out != nil {
-			h264Hardware.Add(1)
+			a.counts.hardware.Add(1)
 		}
 
-		return counted(out, err)
+		return a.counted(out, err)
 	}
 
-	return counted(a.software())
+	return a.counted(a.software())
 }
 
-func counted(out *image.YCbCr, err error) (*image.YCbCr, error) {
+func (a *avcDecoder) counted(out *image.YCbCr, err error) (*image.YCbCr, error) {
 	if out != nil {
-		h264Frames.Add(1)
+		a.counts.frames.Add(1)
 	}
 
 	return out, err

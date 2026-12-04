@@ -5,7 +5,9 @@ import (
 	"image"
 	"os"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/gen2brain/h264/avc"
 	"github.com/gen2brain/hwdec"
@@ -162,11 +164,9 @@ func TestHardwareFallback(t *testing.T) {
 			return fake, nil
 		}
 
-		dec := &avcDecoder{d: &avc.Decoder{Threads: 1}}
+		dec := &avcDecoder{d: &avc.Decoder{Threads: 1}, counts: new(h264Counts)}
 		dec.accel = &accelerator{open: newSliceDecoder, all: map[hwdec.Config]hwdec.SliceDecoder{}}
 		dec.d.Accel = dec.accel
-
-		before := h264Hardware.Load()
 
 		var buf []byte
 
@@ -191,7 +191,7 @@ func TestHardwareFallback(t *testing.T) {
 			}
 		}
 
-		if got := h264Hardware.Load() - before; got != int64(failAt-1) {
+		if got := dec.counts.hardware.Load(); got != int64(failAt-1) {
 			t.Errorf("fail at %d: %d frames counted in hardware", failAt, got)
 		}
 
@@ -257,5 +257,47 @@ func TestVNCKeyEvents(t *testing.T) {
 		if got := leaveKey(c.key, c.press); got != c.want {
 			t.Errorf("leave key %#x press %d: %v", c.key, c.press, got)
 		}
+	}
+}
+
+func TestSessionStatus(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+
+	s := &session{}
+	if got := sessionStatus(s, now); got != "" {
+		t.Errorf("new session: %q", got)
+	}
+
+	s.setPhase("connecting")
+	s.dims.Store("80×24")
+
+	if got := sessionStatus(s, now); got != "connecting, 80×24" {
+		t.Errorf("connecting: %q", got)
+	}
+
+	s.phase.Store(phase{text: "reconnecting", retry: now.Add(7500 * time.Millisecond)})
+
+	if got := sessionStatus(s, now); got != "reconnecting in 8 s, 80×24" {
+		t.Errorf("retry: %q", got)
+	}
+
+	if got := sessionStatus(s, now.Add(9*time.Second)); got != "reconnecting, 80×24" {
+		t.Errorf("retry due: %q", got)
+	}
+
+	s.since.Store(now.Add(-125 * time.Second).Unix())
+	s.cluster = "web"
+	s.alertSilence.Store(true)
+	s.flags = func() []string { return []string{"logging"} }
+	s.summary = func() string { return "1024×768, H.264" }
+
+	if got := sessionStatus(s, now); got != "connected 2 min 5 s, 1024×768, H.264, 80×24, cluster web, notify on silence, logging" {
+		t.Errorf("connected: %q", got)
+	}
+
+	s.local = true
+
+	if got := sessionStatus(s, now); !strings.HasPrefix(got, "running 2 min 5 s") {
+		t.Errorf("local: %q", got)
 	}
 }

@@ -316,7 +316,7 @@ func loadEngine() {
 
 	status := func(text string) {
 		onMain(func() {
-			iup.GetHandle("status").SetAttribute("TITLE", startupScript+": "+strings.ReplaceAll(text, "\n", " "))
+			say(startupScript + ": " + strings.ReplaceAll(text, "\n", " "))
 		})
 	}
 

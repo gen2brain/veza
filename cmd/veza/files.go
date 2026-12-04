@@ -412,7 +412,7 @@ func (t *streamTab) toggleFiles() {
 
 	client := t.remote()
 	if client == nil {
-		iup.GetHandle("status").SetAttribute("TITLE", "The session is not connected.")
+		say("The session is not connected.")
 
 		return
 	}

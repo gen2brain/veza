@@ -105,6 +105,10 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 	t.act = t.runAction
 	t.alerts = !options.background
 
+	if options.logFile != "" {
+		t.flags = func() []string { return []string{"logging"} }
+	}
+
 	if options.tap != nil {
 		t.taps = []*script.Tap{options.tap}
 	}
@@ -183,6 +187,7 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 		return iup.DEFAULT
 	}))
 	term.SetCallback("TERMSIZE_CB", iup.TerminalSizeFunc(func(_ iup.Ihandle, cols, rows int) int {
+		t.dims.Store(fmt.Sprintf("%d×%d", cols, rows))
 		t.send(func(s stream) { s.Resize(cols, rows) })
 
 		return iup.DEFAULT
@@ -268,6 +273,8 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 
 		var s stream
 
+		t.setPhase("connecting")
+
 		err := runLocal(ctx, t, "Before", options.before)
 		if err == nil {
 			s, err = start(ctx, t)
@@ -278,6 +285,7 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 				return
 			}
 
+			t.setPhase("failed")
 			t.signal(err)
 			t.print("\r\n\033[31m" + err.Error() + "\033[0m\r\n")
 		} else {
@@ -302,6 +310,7 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 			lost = dropped
 
 			if dropped {
+				t.setPhase("connection lost")
 				t.print("\r\n\033[33mThe connection was lost.\033[0m\r\n")
 				t.tell("The connection was lost", []string{"Connect again"}, func(action int) {
 					if action == 1 {
@@ -309,6 +318,7 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 					}
 				})
 			} else {
+				t.setPhase("ended")
 				t.print("\r\n\033[33mThe session has ended.\033[0m\r\n")
 				t.tell("The session has ended", nil, nil)
 			}
@@ -336,6 +346,7 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 
 		if options.reconnect && (dropped || unreachable(err)) {
 			t.print(fmt.Sprintf("\033[2mReconnecting in %d seconds, press Enter to do it now.\033[0m\r\n", int(delay.Seconds())))
+			t.retryAfter(delay)
 			timer = time.After(delay)
 			delay = min(2*delay, retryLimit)
 		} else {

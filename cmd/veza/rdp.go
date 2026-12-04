@@ -30,6 +30,20 @@ type rdpTab struct {
 	cancel context.CancelFunc
 
 	client *rdp.Client
+	h264   h264Counts
+}
+
+func (t *rdpTab) graphics(c *rdp.Client) string {
+	switch frames, hardware := t.h264.frames.Load(), t.h264.hardware.Load(); {
+	case !c.GFXActive():
+		return "bitmaps"
+	case frames == 0:
+		return "pipeline"
+	case hardware > 0:
+		return "H.264 in hardware"
+	}
+
+	return "H.264"
 }
 
 type scancode struct {
@@ -205,6 +219,16 @@ func openRDP(n *store.Node) {
 	t.node = n
 	t.lookup = variables(n, resolved.Host, resolved.Port, userName, false)
 	t.compose()
+	t.summary = func() string {
+		var text string
+
+		t.input(func(c *rdp.Client) {
+			w, h := c.DesktopSize()
+			text = fmt.Sprintf("%d×%d, %s", w, h, t.graphics(c))
+		})
+
+		return text
+	}
 	t.facts = func() [][2]string {
 		var rows [][2]string
 
@@ -212,9 +236,9 @@ func openRDP(n *store.Node) {
 			w, h := c.DesktopSize()
 			rows = append(rows, [2]string{"Desktop", fmt.Sprintf("%d x %d", w, h)}, [2]string{"Certificate", spaced(c.ServerCertFingerprint())})
 
-			switch {
-			case c.GFXActive() && h264Frames.Load() > 0:
-				rows = append(rows, [2]string{"Graphics", fmt.Sprintf("pipeline, %d H.264 frames, %d in hardware", h264Frames.Load(), h264Hardware.Load())})
+			switch frames := t.h264.frames.Load(); {
+			case c.GFXActive() && frames > 0:
+				rows = append(rows, [2]string{"Graphics", fmt.Sprintf("pipeline, %d H.264 frames, %d in hardware", frames, t.h264.hardware.Load())})
 			case c.GFXActive():
 				rows = append(rows, [2]string{"Graphics", "pipeline"})
 			default:
@@ -371,7 +395,7 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 
 	comp := rdp.NewCompositor()
 	comp.OnFrame = func(dirty image.Rectangle) { t.drawFrame(comp, dirty) }
-	options = append(options, rdp.WithGFX(comp, rdp.GFXOptions{H264: newH264}))
+	options = append(options, rdp.WithGFX(comp, rdp.GFXOptions{H264: newH264(&t.h264)}))
 
 	c := rdp.NewClient(address, domain, userName, "", options...)
 	c.OnBitmap = func(rects []bitmap.Rect) { t.paint(c, rects) }
@@ -382,7 +406,7 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 
 	if n.Resolve().Sound != store.Off {
 		sound := newPlayer(func(err error) {
-			onMain(func() { iup.GetHandle("status").SetAttribute("TITLE", t.title+": no sound: "+err.Error()) })
+			onMain(func() { say(t.title + ": no sound: " + err.Error()) })
 		})
 		defer sound.close()
 

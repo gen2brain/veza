@@ -45,6 +45,12 @@ type session struct {
 	onConnect string
 	macros    []store.Macro
 	lookup    subst.Lookup
+
+	local   bool
+	phase   atomic.Value
+	dims    atomic.Value
+	summary func() string
+	flags   func() []string
 }
 
 type action struct {
@@ -90,7 +96,7 @@ func connect(n *store.Node) {
 		return
 	}
 
-	iup.GetHandle("status").SetAttribute("TITLE", fmt.Sprintf("%s is not implemented yet", s.Protocol))
+	say(fmt.Sprintf("%s is not implemented yet", s.Protocol))
 }
 
 func openShell(title, command string, n *store.Node) {
@@ -104,8 +110,13 @@ func openShell(title, command string, n *store.Node) {
 		return
 	}
 
-	s := &session{name: title, view: term, icon: "prompt", node: n}
+	s := &session{name: title, view: term, icon: "prompt", node: n, local: true}
 	s.compose()
+	term.SetCallback("TERMSIZE_CB", iup.TerminalSizeFunc(func(_ iup.Ihandle, cols, rows int) int {
+		s.dims.Store(fmt.Sprintf("%d×%d", cols, rows))
+
+		return iup.DEFAULT
+	}))
 	s.typeIn = func(data []byte) {
 		if len(data) > 0 {
 			term.SetAttribute("INPUTDATASIZE", len(data))

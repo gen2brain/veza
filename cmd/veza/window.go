@@ -3,7 +3,6 @@ package main
 import (
 	"strings"
 
-	"fmt"
 	"github.com/gen2brain/veza/internal/store"
 
 	"github.com/gen2brain/iup-go/iup"
@@ -120,6 +119,7 @@ func mainDialog() iup.Ihandle {
 	dlg := iup.Dialog(iup.Vbox(toolbar, panes, status).SetAttributes("NGAP=2")).SetHandle("dlg")
 	dlg.SetAttributes("TITLE=veza, SHRINK=YES, ICON=appicon")
 	dlg.SetAttributeHandle("MENU", mainMenu())
+	statusTicker()
 	dlg.SetCallback("APPEARANCECHANGED_CB", iup.AppearanceChangedFunc(func(iup.Ihandle, int) int {
 		retint()
 
@@ -152,13 +152,7 @@ func item(title string, action func()) iup.Ihandle {
 }
 
 func updateStatus() {
-	text := fmt.Sprintf("%d open", len(sessions))
-
-	if n := selectedNode(); n != nil && n != connections.Root {
-		text = describe(n) + "    " + text
-	}
-
-	iup.GetHandle("status").SetAttribute("TITLE", text)
+	showStatus()
 	refreshMenu()
 }
 
@@ -172,7 +166,7 @@ func quickConnect() iup.Ihandle {
 
 		n, err := quickNode(iup.GetAttribute(text, "VALUE"))
 		if err != nil {
-			iup.GetHandle("status").SetAttribute("TITLE", err.Error())
+			say(err.Error())
 
 			return iup.IGNORE
 		}
