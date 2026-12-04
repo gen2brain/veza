@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -81,9 +82,9 @@ func ago(t time.Time) string {
 	case d < time.Minute:
 		return "just now"
 	case d < time.Hour:
-		return elapsed(d.Truncate(time.Minute)) + " ago"
+		return fmt.Sprintf("%d min ago", d/time.Minute)
 	case d < 48*time.Hour:
-		return elapsed(d.Truncate(time.Hour)) + " ago"
+		return fmt.Sprintf("%d h ago", d/time.Hour)
 	}
 
 	return t.Format("2 Jan")

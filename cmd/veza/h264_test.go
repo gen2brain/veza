@@ -636,3 +636,26 @@ func TestProxyCommand(t *testing.T) {
 		t.Errorf("through a jump host: %q", got)
 	}
 }
+
+func TestAgo(t *testing.T) {
+	now := time.Now()
+
+	for _, c := range []struct {
+		before time.Duration
+		want   string
+	}{
+		{20 * time.Second, "just now"},
+		{13*time.Minute + 59*time.Second, "13 min ago"},
+		{3*time.Hour + 40*time.Minute, "3 h ago"},
+		{47 * time.Hour, "47 h ago"},
+	} {
+		if got := ago(now.Add(-c.before)); got != c.want {
+			t.Errorf("%v: got %q, want %q", c.before, got, c.want)
+		}
+	}
+
+	old := now.Add(-72 * time.Hour)
+	if got := ago(old); got != old.Format("2 Jan") {
+		t.Errorf("72h: got %q", got)
+	}
+}
