@@ -65,18 +65,27 @@ type keeper struct {
 	owner string
 	value string
 	want  bool
+	asked bool
 }
 
 func (k *keeper) ask(n *store.Node, target string) (string, error) {
 	missing := keyringMissing()
 
-	reply := askMain(func() kept { return askKeep("Password", "Password for "+target, "Keep it in the keyring", missing) })
+	label := "Password for " + target
+
+	k.mu.Lock()
+	if k.asked {
+		label = "That was not it. " + label
+	}
+	k.mu.Unlock()
+
+	reply := askMain(func() kept { return askKeep("Password", label, "Keep it in the keyring", missing) })
 	if !reply.ok {
 		return "", context.Canceled
 	}
 
 	k.mu.Lock()
-	k.node, k.value, k.want, k.owner = n, reply.value, reply.keep && missing == "", ""
+	k.node, k.value, k.want, k.owner, k.asked = n, reply.value, reply.keep && missing == "", "", true
 
 	if owner := n.PasswordOwner(); owner != nil {
 		k.owner = owner.ID
@@ -89,7 +98,7 @@ func (k *keeper) ask(n *store.Node, target string) (string, error) {
 func (k *keeper) proven() {
 	k.mu.Lock()
 	n, owner, value, want := k.node, k.owner, k.value, k.want
-	k.want, k.value = false, ""
+	k.want, k.value, k.asked = false, "", false
 	k.mu.Unlock()
 
 	if !want || n == nil {
