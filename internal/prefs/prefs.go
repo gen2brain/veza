@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -102,6 +103,17 @@ type Prefs struct {
 	Variables map[string]string `json:"variables,omitempty"`
 }
 
+func defaultFont(goos string) string {
+	switch goos {
+	case "darwin":
+		return "Menlo, 13"
+	case "windows":
+		return "Consolas, 11"
+	}
+
+	return "Monospace, 11"
+}
+
 // Default returns the preferences of a new installation.
 func Default() Prefs {
 	return Prefs{
@@ -111,7 +123,7 @@ func Default() Prefs {
 		CloseToTray:    true,
 		Notify:         true,
 		TabTitle:       "<WINDOW>",
-		Font:           "Monospace, 11",
+		Font:           defaultFont(runtime.GOOS),
 		Scrollback:     10000,
 		Cursor:         "block",
 		Backspace:      "del",

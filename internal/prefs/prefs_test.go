@@ -113,3 +113,11 @@ func TestNormalize(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultFont(t *testing.T) {
+	for goos, want := range map[string]string{"linux": "Monospace, 11", "freebsd": "Monospace, 11", "darwin": "Menlo, 13", "windows": "Consolas, 11"} {
+		if got := defaultFont(goos); got != want {
+			t.Errorf("%s: %q, want %q", goos, got, want)
+		}
+	}
+}
