@@ -285,6 +285,17 @@ func openRDP(n *store.Node) {
 			t.again()
 		}
 
+		if leaveKey(key, press) {
+			t.control(func(c *rdp.Client) {
+				for _, k := range []int{iup.K_LCTRL, iup.K_RCTRL, iup.K_LALT, iup.K_RALT} {
+					c.KeyScancode(rdpKeys[k].code, false, rdpKeys[k].extended)
+				}
+			})
+			leave()
+
+			return iup.IGNORE
+		}
+
 		if events := rdpKeyEvents(key, press, runtime.GOOS == "darwin"); len(events) > 0 {
 			t.control(func(c *rdp.Client) {
 				for _, e := range events {
@@ -309,11 +320,7 @@ func openRDP(n *store.Node) {
 			}
 		})
 	})
-	canvas.SetCallback("GETFOCUS_CB", iup.GetFocusFunc(func(iup.Ihandle) int {
-		t.offer()
-
-		return iup.DEFAULT
-	}))
+	grabbing(canvas, t.offer)
 	addSession(t.session)
 }
 

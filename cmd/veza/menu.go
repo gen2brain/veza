@@ -1,0 +1,345 @@
+package main
+
+import (
+	"fmt"
+	"runtime"
+	"runtime/debug"
+	"strings"
+
+	"github.com/gen2brain/iup-go/iup"
+)
+
+type command struct {
+	title   string
+	key     string
+	mac     string
+	run     func()
+	enabled func() bool
+	item    iup.Ihandle
+}
+
+var (
+	commands []*command
+	grabbed  bool
+)
+
+func (c *command) shortcut() string {
+	if runtime.GOOS == "darwin" {
+		return c.mac
+	}
+
+	return c.key
+}
+
+func (c *command) shown() string {
+	key := c.shortcut()
+	if runtime.GOOS == "darwin" {
+		key = strings.ReplaceAll(key, "Ctrl+", "Cmd+")
+	}
+
+	return key
+}
+
+func (c *command) menuItem() iup.Ihandle {
+	title := c.title
+	if key := c.shortcut(); key != "" {
+		title += "\t" + key
+	}
+
+	c.item = item(title, func() {
+		if c.enabled == nil || c.enabled() {
+			c.run()
+		}
+	})
+	commands = append(commands, c)
+
+	return c.item
+}
+
+func entries(list ...any) []iup.Ihandle {
+	var out []iup.Ihandle
+
+	for _, e := range list {
+		switch e := e.(type) {
+		case *command:
+			out = append(out, e.menuItem())
+		case iup.Ihandle:
+			out = append(out, e)
+		}
+	}
+
+	return out
+}
+
+func mainMenu() iup.Ihandle {
+	hasSession := func() bool { return currentSession() != nil }
+	hasTerminal := func() bool { return currentTerminal() != 0 }
+	several := func() bool { return len(sessions) > 1 }
+
+	var goTo []any
+	for i := range 9 {
+		goTo = append(goTo, &command{
+			title: fmt.Sprintf("Tab %d", i+1), key: fmt.Sprintf("Alt+%d", i+1), mac: fmt.Sprintf("Ctrl+%d", i+1),
+			run: func() { showTab(i) }, enabled: func() bool { return i < len(sessions) },
+		})
+	}
+
+	connection := iup.Menu(entries(
+		&command{title: "New connection", key: "Ctrl+Shift+N", mac: "Ctrl+N", run: func() { newNode(false) }},
+		&command{title: "New group", run: func() { newNode(true) }},
+		iup.Submenu("Import", importMenu()),
+		iup.Separator(),
+		&command{title: "Connect", run: func() { connect(selectedNode()) }},
+		&command{title: "Quick connect", key: "Ctrl+Shift+L", mac: "Ctrl+L", run: func() { iup.SetFocus(iup.GetHandle("quick")) }},
+		&command{title: "Search connections", key: "Ctrl+Shift+K", mac: "Ctrl+K", run: func() { iup.SetFocus(iup.GetHandle("search")) }},
+		&command{title: "Local shell", key: "Ctrl+Shift+T", mac: "Ctrl+T", run: func() { openShell("Shell", "", nil) }},
+		iup.Separator(),
+		&command{title: "Preferences", key: "Ctrl+,", mac: "Ctrl+,", run: showSettings},
+		quitEntry(),
+	)...)
+
+	edit := iup.Menu(entries(
+		&command{title: "Cut", key: "Ctrl+Shift+X", mac: "Ctrl+X", run: func() { clipboard("CUT") }},
+		&command{title: "Copy", key: "Ctrl+Shift+C", mac: "Ctrl+C", run: func() { clipboard("COPY") }},
+		&command{title: "Paste", key: "Ctrl+Shift+V", mac: "Ctrl+V", run: func() { clipboard("PASTE") }},
+		&command{title: "Select all", key: "Ctrl+Shift+A", mac: "Ctrl+A", run: selectAll},
+		iup.Separator(),
+		&command{title: "Find", key: "Ctrl+Shift+F", mac: "Ctrl+F", run: func() { showFind(currentTerminal()) }, enabled: hasTerminal},
+	)...)
+
+	view := iup.Menu(entries(
+		&command{title: "Full screen", key: "F11", mac: "Ctrl+Shift+F", run: toggleFullScreen},
+		&command{title: "Connection list", key: "Ctrl+Shift+B", mac: "Ctrl+Shift+B", run: toggleConnections},
+	)...)
+
+	session := iup.Menu(entries(
+		&command{title: "Next tab", key: "Ctrl+PgDn", mac: "Ctrl+Alt+Right", run: func() { stepTab(1) }, enabled: several},
+		&command{title: "Previous tab", key: "Ctrl+PgUp", mac: "Ctrl+Alt+Left", run: func() { stepTab(-1) }, enabled: several},
+		iup.Submenu("Go to tab", iup.Menu(entries(goTo...)...)),
+		iup.Separator(),
+		&command{title: "Duplicate", key: "Ctrl+Shift+D", mac: "Ctrl+D", run: func() { duplicate(currentSession()) }, enabled: hasSession},
+		&command{title: "Files", key: "Ctrl+Shift+E", mac: "Ctrl+E", run: func() { currentSession().files() }, enabled: func() bool {
+			s := currentSession()
+
+			return s != nil && s.files != nil
+		}},
+		&command{title: "Details", key: "Ctrl+Shift+I", mac: "Ctrl+I", run: func() { showDetails(currentSession()) }, enabled: hasSession},
+		iup.Separator(),
+		&command{title: "Close", key: "Ctrl+Shift+W", mac: "Ctrl+W", run: func() { closeSession(currentSession()) }, enabled: hasSession},
+	)...)
+
+	help := iup.Menu(entries(
+		&command{title: "Keyboard shortcuts", key: "F1", mac: "Ctrl+?", run: showShortcuts},
+		&command{title: "About veza", run: showAbout},
+	)...)
+
+	return iup.Menu(
+		iup.Submenu("&Connection", connection),
+		iup.Submenu("&Edit", edit),
+		iup.Submenu("&View", view),
+		iup.Submenu("&Session", session),
+		iup.Submenu("&Help", help),
+	).SetHandle("mainmenu")
+}
+
+func quitEntry() any {
+	if runtime.GOOS == "darwin" {
+		return nil
+	}
+
+	return &command{title: "Quit", key: "Ctrl+Shift+Q", run: quitAsked}
+}
+
+func withKey(title string) string {
+	for _, c := range commands {
+		if c.title == title && c.shortcut() != "" {
+			return title + "\t" + c.shortcut()
+		}
+	}
+
+	return title
+}
+
+func quitAsked() {
+	if settings.ConfirmClose && len(sessions) > 1 &&
+		iup.Alarm(appName, fmt.Sprintf("Close %d open sessions?", len(sessions)), "Close", "Cancel", "") != 1 {
+		return
+	}
+
+	quit()
+}
+
+func refreshMenu() {
+	for _, c := range commands {
+		on := !grabbed && (c.enabled == nil || c.enabled())
+		c.item.SetAttribute("ACTIVE", yesNo(on))
+	}
+}
+
+func grab(on bool) {
+	grabbed = on
+	refreshMenu()
+}
+
+func leaveKey(key, press int) bool {
+	return press == 1 && iup.XKeyBase(key) == iup.K_HOME && iup.IsCtrlXKey(key) && iup.IsAltXKey(key)
+}
+
+func leave() {
+	iup.SetFocus(iup.GetHandle("tree"))
+}
+
+func grabbing(canvas iup.Ihandle, got func()) {
+	canvas.SetCallback("GETFOCUS_CB", iup.GetFocusFunc(func(iup.Ihandle) int {
+		grab(true)
+
+		if got != nil {
+			got()
+		}
+
+		return iup.DEFAULT
+	}))
+	canvas.SetCallback("KILLFOCUS_CB", iup.KillFocusFunc(func(iup.Ihandle) int {
+		grab(false)
+
+		return iup.DEFAULT
+	}))
+}
+
+func currentSession() *session {
+	pos := iup.GetHandle("tabs").GetInt("VALUEPOS")
+	if pos < 0 || pos >= len(sessions) {
+		return nil
+	}
+
+	return sessions[pos]
+}
+
+func currentTerminal() iup.Ihandle {
+	if s := currentSession(); s != nil && iup.GetClassName(s.focus) == "terminal" {
+		return s.focus
+	}
+
+	return 0
+}
+
+func showTab(pos int) {
+	if pos >= 0 && pos < len(sessions) {
+		iup.GetHandle("tabs").SetAttribute("VALUEPOS", pos)
+		iup.SetFocus(sessions[pos].focus)
+		updateStatus()
+		refreshMenu()
+	}
+}
+
+func stepTab(step int) {
+	if n := len(sessions); n > 0 {
+		pos := iup.GetHandle("tabs").GetInt("VALUEPOS")
+		showTab(((pos+step)%n + n) % n)
+	}
+}
+
+func duplicate(s *session) {
+	if s.node != nil {
+		connect(s.node)
+	} else {
+		openShell("Shell", "", nil)
+	}
+}
+
+func editable() iup.Ihandle {
+	if f := iup.GetFocus(); f != 0 && iup.GetDialog(f) == iup.GetHandle("dlg") {
+		switch iup.GetClassName(f) {
+		case "text", "terminal":
+			return f
+		}
+	}
+
+	return currentTerminal()
+}
+
+func clipboard(op string) {
+	f := editable()
+	if f == 0 || op == "CUT" && iup.GetClassName(f) == "terminal" {
+		return
+	}
+
+	f.SetAttribute("CLIPBOARD", op)
+}
+
+func selectAll() {
+	switch f := editable(); {
+	case f == 0:
+	case iup.GetClassName(f) == "terminal":
+		f.SetAttribute("SELECTION", "ALL")
+	default:
+		f.SetAttribute("SELECTIONPOS", "ALL")
+	}
+}
+
+func toggleFullScreen() {
+	dlg := iup.GetHandle("dlg")
+	dlg.SetAttribute("FULLSCREEN", yesNo(!dlg.GetBool("FULLSCREEN")))
+}
+
+var treeWidth int
+
+func toggleConnections() {
+	split := iup.GetHandle("split")
+
+	if treeWidth == 0 {
+		treeWidth = split.GetInt("VALUE")
+		split.SetAttributes("MINMAX=0:500, BARSIZE=0")
+		split.SetAttribute("VALUE", 0)
+	} else {
+		split.SetAttribute("VALUE", treeWidth)
+		split.SetAttributes("MINMAX=100:500, BARSIZE=5")
+		treeWidth = 0
+	}
+
+	iup.Refresh(split)
+}
+
+func shortcutText() string {
+	var b strings.Builder
+
+	for _, c := range commands {
+		if key := c.shown(); key != "" && !strings.HasPrefix(c.title, "Tab ") {
+			fmt.Fprintf(&b, "%-22s %s\n", c.title, key)
+		}
+	}
+
+	first, last := "Alt+1", "Alt+9"
+	if runtime.GOOS == "darwin" {
+		first, last = "Cmd+1", "Cmd+9"
+	}
+
+	fmt.Fprintf(&b, "%-22s %s ... %s\n", "Go to tab 1 to 9", first, last)
+	fmt.Fprintf(&b, "%-22s %s\n", "Leave a remote desktop", "Ctrl+Alt+Home")
+
+	return b.String()
+}
+
+func showShortcuts() {
+	text := iup.Text().SetAttributes("MULTILINE=YES, READONLY=YES, VISIBLECOLUMNS=44, VISIBLELINES=24, FONTFACE=Monospace")
+	text.SetAttribute("VALUE", shortcutText())
+
+	closeButton := iup.Button("Close").SetAttributes("PADDING=12x3")
+	dlg := iup.Dialog(iup.Vbox(text, iup.Hbox(iup.Fill(), closeButton)).SetAttributes("NMARGIN=10x10, NGAP=8"))
+	dlg.SetAttributes(`TITLE="Keyboard shortcuts", DIALOGFRAME=YES`)
+	dlg.SetAttributeHandle("DEFAULTESC", closeButton)
+	dlg.SetAttributeHandle("PARENTDIALOG", iup.GetHandle("dlg"))
+	closeButton.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int { return iup.CLOSE }))
+
+	iup.Popup(dlg, iup.CENTERPARENT, iup.CENTERPARENT)
+	iup.Destroy(dlg)
+}
+
+func showAbout() {
+	version := "development build"
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		version = info.Main.Version
+	}
+
+	iup.Message("About veza", "veza "+version+"\n\nSSH, Telnet, serial, RDP and VNC connections in tabs.\nhttps://github.com/gen2brain/veza")
+}

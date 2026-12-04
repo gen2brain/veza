@@ -65,7 +65,7 @@ func mainDialog() iup.Ihandle {
 		withIcon(button("Preferences", showSettings), "settings").SetAttribute("TIP", "Appearance, terminal, SSH, KeePass and variables"),
 	).SetAttributes("NMARGIN=8x6, NGAP=6, ALIGNMENT=ACENTER")
 
-	search := iup.Text().SetAttributes("EXPAND=HORIZONTAL").SetAttribute("CUEBANNER", "Search connections")
+	search := iup.Text().SetAttributes("EXPAND=HORIZONTAL").SetAttribute("CUEBANNER", "Search connections").SetHandle("search")
 	search.SetAttribute("TIP", "Shows only the connections whose name, group, host or user contains every word typed")
 	search.SetCallback("VALUECHANGED_CB", iup.ValueChangedFunc(func(iup.Ihandle) int {
 		treeFilter = strings.Fields(strings.ToLower(iup.GetAttribute(search, "VALUE")))
@@ -93,6 +93,19 @@ func mainDialog() iup.Ihandle {
 			}
 
 			return iup.IGNORE
+		case iup.K_DOWN:
+			iup.SetFocus(tree)
+
+			return iup.IGNORE
+		}
+
+		return iup.CONTINUE
+	}))
+	tree.SetCallback("K_ANY", iup.KAnyFunc(func(_ iup.Ihandle, key int) int {
+		if s := currentSession(); key == iup.K_ESC && s != nil {
+			iup.SetFocus(s.focus)
+
+			return iup.IGNORE
 		}
 
 		return iup.CONTINUE
@@ -106,6 +119,7 @@ func mainDialog() iup.Ihandle {
 
 	dlg := iup.Dialog(iup.Vbox(toolbar, panes, status).SetAttributes("NGAP=2")).SetHandle("dlg")
 	dlg.SetAttributes("TITLE=veza, SHRINK=YES, ICON=appicon")
+	dlg.SetAttributeHandle("MENU", mainMenu())
 	dlg.SetCallback("APPEARANCECHANGED_CB", iup.AppearanceChangedFunc(func(iup.Ihandle, int) int {
 		retint()
 
@@ -145,10 +159,11 @@ func updateStatus() {
 	}
 
 	iup.GetHandle("status").SetAttribute("TITLE", text)
+	refreshMenu()
 }
 
 func quickConnect() iup.Ihandle {
-	text := iup.Text().SetAttributes("VISIBLECOLUMNS=18").SetAttribute("CUEBANNER", "user@host:port")
+	text := iup.Text().SetAttributes("VISIBLECOLUMNS=18").SetAttribute("CUEBANNER", "user@host:port").SetHandle("quick")
 	text.SetAttribute("TIP", "Quick connect over SSH: type user@host or user@host:port and press Enter")
 	text.SetCallback("K_ANY", iup.KAnyFunc(func(_ iup.Ihandle, key int) int {
 		if key != iup.K_CR {

@@ -11,6 +11,7 @@ import (
 	"image"
 	"net"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,6 +49,28 @@ func keysym(key int) (uint32, bool) {
 	}
 
 	return 0, false
+}
+
+type vncEvent struct {
+	sym  uint32
+	down bool
+}
+
+func vncKeyEvents(key, press int, cmdIsCtrl bool) []vncEvent {
+	sym, ok := keysym(key)
+	if !ok {
+		return nil
+	}
+
+	if cmdIsCtrl && iup.IsSysXKey(key) {
+		if press != 1 {
+			return nil
+		}
+
+		return []vncEvent{{iup.K_LCTRL, true}, {sym, true}, {sym, false}, {iup.K_LCTRL, false}}
+	}
+
+	return []vncEvent{{sym, press == 1}}
 }
 
 func openVNC(n *store.Node) {
@@ -154,19 +177,32 @@ func openVNC(n *store.Node) {
 			t.again()
 		}
 
-		if sym, ok := keysym(key); ok {
-			t.control(func(c *rfb.Conn) { c.Key(sym, press == 1) })
+		if leaveKey(key, press) {
+			t.control(func(c *rfb.Conn) {
+				for _, sym := range []uint32{iup.K_LCTRL, iup.K_RCTRL, iup.K_LALT, iup.K_RALT} {
+					c.Key(sym, false)
+				}
+			})
+			leave()
+
+			return iup.IGNORE
+		}
+
+		if events := vncKeyEvents(key, press, runtime.GOOS == "darwin"); len(events) > 0 {
+			t.control(func(c *rfb.Conn) {
+				for _, e := range events {
+					c.Key(e.sym, e.down)
+				}
+			})
 		}
 
 		return iup.IGNORE
 	}))
-	canvas.SetCallback("GETFOCUS_CB", iup.GetFocusFunc(func(iup.Ihandle) int {
+	grabbing(canvas, func() {
 		if text, ok := t.copyIn(); ok {
 			t.input(func(c *rfb.Conn) { c.SetClipboard(text) })
 		}
-
-		return iup.DEFAULT
-	}))
+	})
 
 	addSession(t.session)
 

@@ -199,9 +199,9 @@ func addSession(s *session) {
 	if iup.GetClassName(s.focus) == "terminal" {
 		s.focus.SetCallback("RIGHTCLICK_CB", iup.TerminalRightClickFunc(func(term iup.Ihandle, _, _ int) int {
 			entries := []iup.Ihandle{
-				item("Copy", func() { term.SetAttribute("CLIPBOARD", "COPY") }),
-				item("Paste", func() { term.SetAttribute("CLIPBOARD", "PASTE") }),
-				item("Select all", func() { term.SetAttribute("SELECTION", "ALL") }),
+				item(withKey("Copy"), func() { term.SetAttribute("CLIPBOARD", "COPY") }),
+				item(withKey("Paste"), func() { term.SetAttribute("CLIPBOARD", "PASTE") }),
+				item(withKey("Select all"), func() { term.SetAttribute("SELECTION", "ALL") }),
 				iup.Separator(),
 			}
 
@@ -440,7 +440,7 @@ func sessionEntries(s *session) []iup.Ihandle {
 	}
 
 	if iup.GetClassName(s.focus) == "terminal" {
-		entries = append(entries, item("Find...", func() { showFind(s.focus) }))
+		entries = append(entries, item(withKey("Find"), func() { showFind(s.focus) }))
 	}
 
 	if s.alerts {
@@ -463,16 +463,11 @@ func sessionEntries(s *session) []iup.Ihandle {
 	}
 
 	if s.files != nil {
-		entries = append(entries, item("Files", s.files))
+		entries = append(entries, item(withKey("Files"), s.files))
 	}
 
-	entries = append(entries, item("Duplicate", func() {
-		if s.node != nil {
-			connect(s.node)
-		} else {
-			openShell("Shell", "", nil)
-		}
-	}), item("Details", func() { showDetails(s) }), item("Close", func() { closeSession(s) }))
+	entries = append(entries, item(withKey("Duplicate"), func() { duplicate(s) }), item(withKey("Details"), func() { showDetails(s) }),
+		item(withKey("Close"), func() { closeSession(s) }))
 
 	return entries
 }

@@ -227,3 +227,35 @@ func TestRDPKeyEvents(t *testing.T) {
 		}
 	}
 }
+
+func TestVNCKeyEvents(t *testing.T) {
+	for _, c := range []struct {
+		key, press int
+		mac        bool
+		want       []vncEvent
+	}{
+		{'a', 1, true, []vncEvent{{'a', true}}},
+		{iup.XKeySys('A'), 1, true, []vncEvent{{iup.K_LCTRL, true}, {'A', true}, {'A', false}, {iup.K_LCTRL, false}}},
+		{iup.XKeySys('A'), 0, true, nil},
+		{iup.XKeySys('A'), 1, false, []vncEvent{{'A', true}}},
+		{iup.K_CR, 0, false, []vncEvent{{0xFF0D, false}}},
+	} {
+		if got := vncKeyEvents(c.key, c.press, c.mac); !slices.Equal(got, c.want) {
+			t.Errorf("key %#x press %d mac %v: %v, want %v", c.key, c.press, c.mac, got, c.want)
+		}
+	}
+
+	home := iup.XKeyCtrl(iup.XKeyAlt(iup.K_HOME))
+
+	for _, c := range []struct {
+		key, press int
+		want       bool
+	}{
+		{home, 1, true}, {home, 0, false}, {iup.XKeyCtrl(iup.K_HOME), 1, false}, {iup.XKeyAlt(iup.K_HOME), 1, false},
+		{iup.XKeyShift(home), 1, true}, {iup.XKeyCtrl(iup.XKeyAlt(iup.K_END)), 1, false},
+	} {
+		if got := leaveKey(c.key, c.press); got != c.want {
+			t.Errorf("leave key %#x press %d: %v", c.key, c.press, got)
+		}
+	}
+}
