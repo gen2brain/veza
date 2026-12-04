@@ -8,6 +8,7 @@ import (
 	"image"
 	"net"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -78,6 +79,30 @@ func init() {
 	for i := range 10 {
 		rdpKeys[iup.K_F1+i] = scancode{0x3B + byte(i), false}
 	}
+}
+
+type keyEvent struct {
+	scancode
+	down bool
+}
+
+func rdpKeyEvents(key, press int, cmdIsCtrl bool) []keyEvent {
+	sc, ok := rdpKeys[iup.XKeyBase(key)]
+	if !ok {
+		return nil
+	}
+
+	if cmdIsCtrl && iup.IsSysXKey(key) {
+		if press != 1 {
+			return nil
+		}
+
+		ctrl := rdpKeys[iup.K_LCTRL]
+
+		return []keyEvent{{ctrl, true}, {sc, true}, {sc, false}, {ctrl, false}}
+	}
+
+	return []keyEvent{{sc, press == 1}}
 }
 
 func nodePassword(n *store.Node, target string) (string, error) {
@@ -260,8 +285,12 @@ func openRDP(n *store.Node) {
 			t.again()
 		}
 
-		if sc, ok := rdpKeys[iup.XKeyBase(key)]; ok {
-			t.control(func(c *rdp.Client) { c.KeyScancode(sc.code, press == 1, sc.extended) })
+		if events := rdpKeyEvents(key, press, runtime.GOOS == "darwin"); len(events) > 0 {
+			t.control(func(c *rdp.Client) {
+				for _, e := range events {
+					c.KeyScancode(e.code, e.down, e.extended)
+				}
+			})
 		}
 
 		return iup.IGNORE

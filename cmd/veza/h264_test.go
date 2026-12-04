@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"image"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/gen2brain/h264/avc"
 	"github.com/gen2brain/hwdec"
+	"github.com/gen2brain/iup-go/iup"
 )
 
 const testWidth, testHeight = 64, 48
@@ -199,5 +201,29 @@ func TestHardwareFallback(t *testing.T) {
 
 		dec.Close()
 		newSliceDecoder = saved
+	}
+}
+
+func TestRDPKeyEvents(t *testing.T) {
+	a, ctrl := rdpKeys['a'], rdpKeys[iup.K_LCTRL]
+
+	for _, c := range []struct {
+		key, press int
+		mac        bool
+		want       []keyEvent
+	}{
+		{'a', 1, true, []keyEvent{{a, true}}},
+		{'a', 0, true, []keyEvent{{a, false}}},
+		{iup.XKeySys('A'), 1, true, []keyEvent{{ctrl, true}, {a, true}, {a, false}, {ctrl, false}}},
+		{iup.XKeySys('A'), 0, true, nil},
+		{iup.XKeySys('A'), 1, false, []keyEvent{{a, true}}},
+		{iup.K_KP_1, 1, false, []keyEvent{{scancode{0x4F, false}, true}}},
+		{iup.K_KP_CR, 1, false, []keyEvent{{scancode{0x1C, true}, true}}},
+		{iup.K_KP_DIV, 0, false, []keyEvent{{scancode{0x35, true}, false}}},
+		{0x10FFFF, 1, true, nil},
+	} {
+		if got := rdpKeyEvents(c.key, c.press, c.mac); !slices.Equal(got, c.want) {
+			t.Errorf("key %#x press %d mac %v: %v, want %v", c.key, c.press, c.mac, got, c.want)
+		}
 	}
 }
