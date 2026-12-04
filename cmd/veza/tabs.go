@@ -200,6 +200,13 @@ func openShell(title, command string, n *store.Node) {
 		return iup.DEFAULT
 	}))
 	term.SetCallback("BELL_CB", bellCallback(s))
+	term.SetCallback("OUTPUT_CB", iup.TerminalOutputFunc(func(iup.Ihandle, []byte) int {
+		if !s.fresh.Swap(true) {
+			markFresh(s)
+		}
+
+		return iup.DEFAULT
+	}))
 	s.typeIn = func(data []byte) {
 		if len(data) > 0 {
 			term.SetAttribute("INPUTDATASIZE", len(data))
