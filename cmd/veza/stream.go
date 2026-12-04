@@ -102,6 +102,13 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 	t.ctx = ctx
 	t.ready = make(chan error, 1)
 	t.play = func(name string) { go t.runScript(t.ctx, name) }
+	t.scripted = func(ctx context.Context) *script.Session {
+		s, release := t.scriptSession(nil)
+		context.AfterFunc(ctx, release)
+		s.Kind = "terminal"
+
+		return s
+	}
 	t.act = t.runAction
 	t.alerts = !options.background
 

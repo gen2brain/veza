@@ -18,6 +18,9 @@ import (
 	"github.com/gen2brain/h264/avc"
 	"github.com/gen2brain/hwdec"
 	"github.com/gen2brain/iup-go/iup"
+
+	"github.com/gen2brain/veza/internal/script"
+	"github.com/gen2brain/veza/internal/store"
 )
 
 const testWidth, testHeight = 64, 48
@@ -385,5 +388,69 @@ func TestRunBefore(t *testing.T) {
 
 	if _, err := (automation{before: "sleep 5"}).runBefore(cancelled, &output{}); !errors.Is(err, context.Canceled) {
 		t.Errorf("cancelled: %v", err)
+	}
+}
+
+func TestTypedLines(t *testing.T) {
+	var got strings.Builder
+
+	key := func(r rune) error {
+		got.WriteRune(r)
+
+		return nil
+	}
+	enter := func() error {
+		got.WriteString("⏎")
+
+		return nil
+	}
+
+	for in, want := range map[string]string{
+		"dir\r":        "dir⏎",
+		"a\r\nb\nc\rd": "a⏎b⏎c⏎d",
+		"\r\n\r\n":     "⏎⏎",
+		"čš":           "čš",
+	} {
+		got.Reset()
+
+		if err := lines(in, key, enter); err != nil || got.String() != want {
+			t.Errorf("%q: %q %v, want %q", in, got.String(), err, want)
+		}
+	}
+
+	stop := errors.New("stop")
+	if err := lines("ab", func(rune) error { return stop }, enter); !errors.Is(err, stop) {
+		t.Errorf("error not returned: %v", err)
+	}
+}
+
+func TestChangedNode(t *testing.T) {
+	s := store.New(filepath.Join(t.TempDir(), "c.json"))
+	group := &store.Node{Kind: store.Group, Name: "g", Settings: store.Settings{User: "team", Port: 2200}}
+	n := &store.Node{Kind: store.Connection, Name: "box", Settings: store.Settings{Host: "10.0.0.1"}}
+
+	if err := s.Add(s.Root, group); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.Add(group, n); err != nil {
+		t.Fatal(err)
+	}
+
+	if changed(n, script.Change{}) != n {
+		t.Error("no change made a copy")
+	}
+
+	c := changed(n, script.Change{Host: "10.9.9.9", Port: 2222})
+	if r := c.Resolve(); c == n || r.Host != "10.9.9.9" || r.Port != 2222 || r.User != "team" {
+		t.Errorf("changed: %+v", r)
+	}
+
+	if r := n.Resolve(); r.Host != "10.0.0.1" || r.Port != 2200 {
+		t.Errorf("the stored connection changed: %+v", r)
+	}
+
+	if len(group.Children) != 1 {
+		t.Errorf("the copy joined the tree: %d children", len(group.Children))
 	}
 }

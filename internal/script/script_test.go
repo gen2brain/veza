@@ -3,6 +3,7 @@ package script
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"sync"
@@ -352,5 +353,177 @@ veza.action("Broken", function(s) error("boom") end)
 		if _, err := Start(ctx, "bad.lua", source, d.host()); err == nil {
 			t.Errorf("%q started", source)
 		}
+	}
+}
+
+func TestHostFunctions(t *testing.T) {
+	d := &device{tap: NewTap()}
+	h := d.host()
+
+	clip := "from the clipboard"
+	vars := map[string]string{"site": "berlin"}
+	focused := ""
+
+	var asked []string
+
+	h.Ask = func(_ context.Context, title, label string, secret bool) (string, bool) {
+		asked = append(asked, fmt.Sprintf("%s|%s|%v", title, label, secret))
+
+		return "42", label != "cancel"
+	}
+	h.Choose = func(_ context.Context, title string, items []string) int {
+		if title == "none" {
+			return 0
+		}
+
+		return len(items)
+	}
+	h.Clipboard = func() string { return clip }
+	h.SetClipboard = func(text string) { clip = text }
+	h.Variable = func(name string) (string, bool) {
+		v, ok := vars[name]
+
+		return v, ok
+	}
+	h.SetVariable = func(name, value string) error {
+		if name == "" {
+			return errors.New("no name")
+		}
+
+		vars[name] = value
+
+		return nil
+	}
+	h.Sessions = func(context.Context) []*Session {
+		desk := &Session{Name: "desk", Kind: "desktop", Write: func([]byte) error { return nil }, Focus: func() { focused = "desk" }}
+
+		return []*Session{d.session(), desk}
+	}
+
+	source := `
+assert(veza.ask("Q", "how many") == "42")
+assert(veza.ask("Q", "cancel", true) == nil)
+local i, item = veza.choose("Pick", {"a", "b", "c"})
+assert(i == 3 and item == "c")
+assert(veza.choose("none", {"a"}) == nil)
+assert(veza.clipboard() == "from the clipboard")
+veza.clipboard("copied")
+assert(veza.var("site") == "berlin")
+assert(veza.var("missing") == nil)
+veza.var("room", "12")
+local list = veza.sessions()
+assert(#list == 2 and list[1].kind == "terminal" and list[2].kind == "desktop" and list[2].name == "desk")
+list[2]:focus()
+local ok, message = pcall(function() list[2]:expect("x", 0.1) end)
+assert(not ok and string.find(tostring(message), "no text output"), tostring(message))
+assert(not pcall(function() veza.every(1, function() end) end))
+`
+
+	if err := Run(context.Background(), "host.lua", source, h); err != nil {
+		t.Fatal(err)
+	}
+
+	if clip != "copied" || vars["room"] != "12" || focused != "desk" {
+		t.Errorf("clipboard %q, room %q, focused %q", clip, vars["room"], focused)
+	}
+
+	if strings.Join(asked, ",") != "Q|how many|false,Q|cancel|true" {
+		t.Errorf("asked %v", asked)
+	}
+
+	if err := Run(context.Background(), "bad.lua", `veza.var("", "x")`, h); err == nil {
+		t.Error("a variable without a name was accepted")
+	}
+}
+
+func TestBeforeConnect(t *testing.T) {
+	d := &device{tap: NewTap()}
+
+	source := `
+veza.on("before_connect", function(c)
+  if c.name == "blocked" then return false, "not on this network" end
+  if c.name == "moved" then return {host = "10.9.9.9", port = 2222} end
+end)
+veza.on("before_connect", function(c)
+  if c.host == "10.9.9.9" then return {user = "ops"} end
+  if c.name == "broken" then error("boom") end
+end)
+ticks = 0
+timer = veza.every(0.1, function()
+  ticks = ticks + 1
+  veza.log("tick " .. ticks)
+  if ticks == 3 then sleep(0.35); timer.stop(); veza.log("three ticks") end
+end)
+`
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	e, err := Start(ctx, "init.lua", source, d.host())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type verdict struct {
+		ok     bool
+		reason string
+		change Change
+	}
+
+	ask := func(name string) verdict {
+		t.Helper()
+
+		got := make(chan verdict, 1)
+		e.BeforeConnect(Connection{Name: name, Address: "10.0.0.1", User: "me"}, func(ok bool, reason string, change Change) {
+			got <- verdict{ok, reason, change}
+		})
+
+		select {
+		case v := <-got:
+			return v
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: no verdict", name)
+		}
+
+		return verdict{}
+	}
+
+	if v := ask("plain"); !v.ok || v.change != (Change{}) {
+		t.Errorf("plain: %+v", v)
+	}
+
+	if v := ask("blocked"); v.ok || v.reason != "not on this network" {
+		t.Errorf("blocked: %+v", v)
+	}
+
+	if v := ask("moved"); !v.ok || v.change != (Change{Host: "10.9.9.9", Port: 2222, User: "ops"}) {
+		t.Errorf("moved: %+v", v)
+	}
+
+	if v := ask("broken"); !v.ok {
+		t.Errorf("a failing hook refused the connection: %+v", v)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		d.mu.Lock()
+		logs := strings.Join(d.logs, "|")
+		d.mu.Unlock()
+
+		if strings.Contains(logs, "three ticks") && strings.Contains(logs, "boom") {
+			break
+		}
+
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	time.Sleep(400 * time.Millisecond)
+
+	d.mu.Lock()
+	logs := strings.Join(d.logs, "|")
+	d.mu.Unlock()
+
+	if strings.Count(logs, "three ticks") != 1 || strings.Contains(logs, "tick 4") || !strings.Contains(logs, "boom") {
+		t.Errorf("logs %q", logs)
 	}
 }

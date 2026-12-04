@@ -178,6 +178,10 @@ type Session struct {
 	Close func()
 	// Reconnect connects an ended session again.
 	Reconnect func()
+	// Kind is "terminal" for text sessions and "desktop" for RDP and VNC.
+	Kind string
+	// Focus shows the tab of the session.
+	Focus func()
 }
 
 // Connection is a stored connection a script can open.
@@ -203,6 +207,24 @@ type Host struct {
 	Notify func(ctx context.Context, title, body string, actions []string) int
 	// Unsafe also gives the script the io and os libraries.
 	Unsafe bool
+	// Sessions lists the open sessions in the order of their tabs.
+	Sessions func(ctx context.Context) []*Session
+	// Ask shows a question and returns the answer, false when it was cancelled.
+	Ask func(ctx context.Context, title, label string, secret bool) (string, bool)
+	// Choose shows a list and returns the position of the chosen item, from 1, or 0.
+	Choose func(ctx context.Context, title string, items []string) int
+	// Clipboard returns the text of the clipboard; SetClipboard replaces it.
+	Clipboard    func() string
+	SetClipboard func(text string)
+	// Variable returns a global variable, <GV:name>; SetVariable changes and stores it.
+	Variable    func(name string) (string, bool)
+	SetVariable func(name, value string) error
+}
+
+// Change holds what a before_connect hook changed: the host, port and user of this connection only.
+type Change struct {
+	Host, User string
+	Port       int
 }
 
 type hook struct {
@@ -290,6 +312,13 @@ func sessionTable(ctx context.Context, L *lua.LState, s *Session) *lua.LTable {
 	t.RawSetString("host", lua.LString(s.Address))
 	t.RawSetString("user", lua.LString(s.User))
 
+	kind := s.Kind
+	if kind == "" {
+		kind = "terminal"
+	}
+
+	t.RawSetString("kind", lua.LString(kind))
+
 	write := func(L *lua.LState, text string) {
 		if err := s.Write([]byte(text)); err != nil {
 			L.RaiseError("%v", err)
@@ -310,8 +339,16 @@ func sessionTable(ctx context.Context, L *lua.LState, s *Session) *lua.LTable {
 
 		return 0
 	})
+	tap := func(L *lua.LState) *Tap {
+		if s.Tap == nil {
+			L.RaiseError("the session has no text output")
+		}
+
+		return s.Tap
+	}
+
 	method("expect", func(L *lua.LState) int {
-		i, matched, before, err := s.Tap.Expect(ctx, patterns(L, L.Get(2)), seconds(L, 3))
+		i, matched, before, err := tap(L).Expect(ctx, patterns(L, L.Get(2)), seconds(L, 3))
 		if err != nil {
 			return failure(L, err)
 		}
@@ -323,7 +360,7 @@ func sessionTable(ctx context.Context, L *lua.LState, s *Session) *lua.LTable {
 		return 3
 	})
 	method("read_until", func(L *lua.LState) int {
-		_, _, before, err := s.Tap.Expect(ctx, patterns(L, L.Get(2)), seconds(L, 3))
+		_, _, before, err := tap(L).Expect(ctx, patterns(L, L.Get(2)), seconds(L, 3))
 		if err != nil {
 			return failure(L, err)
 		}
@@ -358,6 +395,13 @@ func sessionTable(ctx context.Context, L *lua.LState, s *Session) *lua.LTable {
 	method("reconnect", func(L *lua.LState) int {
 		if s.Reconnect != nil {
 			s.Reconnect()
+		}
+
+		return 0
+	})
+	method("focus", func(L *lua.LState) int {
+		if s.Focus != nil {
+			s.Focus()
 		}
 
 		return 0
@@ -579,7 +623,7 @@ func setup(ctx context.Context, h Host, e *Engine) *lua.LState {
 		switch event := L.CheckString(1); event {
 		case "output":
 			e.hooks = append(e.hooks, hook{event, compile(L, L.CheckString(2)), L.CheckFunction(3)})
-		case "connect", "disconnect":
+		case "connect", "disconnect", "before_connect":
 			e.hooks = append(e.hooks, hook{event, nil, L.CheckFunction(2)})
 		default:
 			L.RaiseError("unknown event %q", event)
@@ -595,6 +639,118 @@ func setup(ctx context.Context, h Host, e *Engine) *lua.LState {
 		e.actions = append(e.actions, menuAction{L.CheckString(1), L.CheckFunction(2)})
 
 		return 0
+	}))
+
+	veza.RawSetString("every", L.NewFunction(func(L *lua.LState) int {
+		if e == nil {
+			L.RaiseError("veza.every belongs in init.lua")
+		}
+
+		every := seconds(L, 1)
+		if every < 100*time.Millisecond {
+			L.RaiseError("veza.every needs at least 0.1 seconds")
+		}
+
+		L.Push(e.repeat(every, L.CheckFunction(2)))
+
+		return 1
+	}))
+	veza.RawSetString("sessions", L.NewFunction(func(L *lua.LState) int {
+		list := L.NewTable()
+
+		if h.Sessions != nil {
+			for _, s := range h.Sessions(ctx) {
+				list.Append(sessionTable(ctx, L, s))
+			}
+		}
+
+		L.Push(list)
+
+		return 1
+	}))
+	veza.RawSetString("ask", L.NewFunction(func(L *lua.LState) int {
+		if h.Ask == nil {
+			L.RaiseError("nothing can be asked here")
+		}
+
+		answer, ok := h.Ask(ctx, L.CheckString(1), L.OptString(2, ""), L.ToBool(3))
+		if !ok {
+			L.Push(lua.LNil)
+		} else {
+			L.Push(lua.LString(answer))
+		}
+
+		return 1
+	}))
+	veza.RawSetString("choose", L.NewFunction(func(L *lua.LState) int {
+		if h.Choose == nil {
+			L.RaiseError("nothing can be chosen here")
+		}
+
+		var items []string
+
+		L.CheckTable(2).ForEach(func(_, item lua.LValue) { items = append(items, item.String()) })
+
+		if len(items) == 0 {
+			L.RaiseError("veza.choose needs a list of items")
+		}
+
+		if chosen := h.Choose(ctx, L.CheckString(1), items); chosen >= 1 && chosen <= len(items) {
+			L.Push(lua.LNumber(chosen))
+			L.Push(lua.LString(items[chosen-1]))
+
+			return 2
+		}
+
+		L.Push(lua.LNil)
+
+		return 1
+	}))
+	veza.RawSetString("clipboard", L.NewFunction(func(L *lua.LState) int {
+		if L.GetTop() >= 1 {
+			if h.SetClipboard == nil {
+				L.RaiseError("the clipboard cannot be changed here")
+			}
+
+			h.SetClipboard(L.CheckString(1))
+
+			return 0
+		}
+
+		if h.Clipboard == nil {
+			L.RaiseError("the clipboard cannot be read here")
+		}
+
+		L.Push(lua.LString(h.Clipboard()))
+
+		return 1
+	}))
+	veza.RawSetString("var", L.NewFunction(func(L *lua.LState) int {
+		name := L.CheckString(1)
+
+		if L.GetTop() >= 2 {
+			if h.SetVariable == nil {
+				L.RaiseError("variables cannot be changed here")
+			}
+
+			if err := h.SetVariable(name, L.CheckString(2)); err != nil {
+				L.RaiseError("%v", err)
+			}
+
+			return 0
+		}
+
+		if h.Variable == nil {
+			L.RaiseError("variables cannot be read here")
+		}
+
+		if value, ok := h.Variable(name); ok {
+			L.Push(lua.LString(value))
+		} else {
+			L.Push(lua.LNil)
+		}
+
+		return 1
 	}))
 
 	L.SetGlobal("veza", veza)
@@ -758,6 +914,115 @@ func (e *Engine) Match(i int, s *Session, matched string, done func()) {
 
 	if done != nil {
 		done()
+	}
+}
+
+func (e *Engine) repeat(every time.Duration, f *lua.LFunction) *lua.LTable {
+	ctx, stop := context.WithCancel(e.ctx)
+
+	go func() {
+		ticker := time.NewTicker(every)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ticker.C:
+				select {
+				case e.calls <- func() {
+					if ctx.Err() != nil {
+						return
+					}
+
+					if err := e.state.CallByParam(lua.P{Fn: f, NRet: 0, Protect: true}); err != nil && e.ctx.Err() == nil && e.host.Log != nil {
+						e.host.Log(err.Error())
+					}
+				}:
+				default:
+				}
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	t := e.state.NewTable()
+	t.RawSetString("stop", e.state.NewFunction(func(*lua.LState) int {
+		stop()
+
+		return 0
+	}))
+
+	return t
+}
+
+// BeforeConnect calls the before_connect hooks with c and passes their verdict and changes to done.
+func (e *Engine) BeforeConnect(c Connection, done func(ok bool, reason string, change Change)) {
+	var fns []*lua.LFunction
+
+	for _, h := range e.hooks {
+		if h.event == "before_connect" {
+			fns = append(fns, h.f)
+		}
+	}
+
+	if len(fns) == 0 {
+		done(true, "", Change{})
+
+		return
+	}
+
+	queued := func() {
+		var change Change
+
+		for _, f := range fns {
+			L := e.state
+			table := connectionTable(e.ctx, L, e.host, c)
+
+			if err := L.CallByParam(lua.P{Fn: f, NRet: 2, Protect: true}, table); err != nil {
+				if e.ctx.Err() == nil && e.host.Log != nil {
+					e.host.Log(err.Error())
+				}
+
+				continue
+			}
+
+			verdict, reason := L.Get(-2), L.Get(-1)
+			L.Pop(2)
+
+			switch v := verdict.(type) {
+			case lua.LBool:
+				if !bool(v) {
+					text := ""
+					if reason != lua.LNil {
+						text = reason.String()
+					}
+
+					done(false, text, Change{})
+
+					return
+				}
+			case *lua.LTable:
+				if host, ok := v.RawGetString("host").(lua.LString); ok {
+					change.Host, c.Address = string(host), string(host)
+				}
+
+				if user, ok := v.RawGetString("user").(lua.LString); ok {
+					change.User, c.User = string(user), string(user)
+				}
+
+				if port, ok := v.RawGetString("port").(lua.LNumber); ok && port > 0 && port < 65536 {
+					change.Port = int(port)
+				}
+			}
+		}
+
+		done(true, "", change)
+	}
+
+	select {
+	case e.calls <- queued:
+	default:
+		done(true, "", Change{})
 	}
 }
 

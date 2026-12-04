@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"image"
 	"math"
@@ -15,6 +16,8 @@ import (
 
 	"github.com/gen2brain/iup-go/iup"
 	"github.com/gen2brain/pngn"
+
+	"github.com/gen2brain/veza/internal/script"
 )
 
 const (
@@ -49,6 +52,8 @@ type display struct {
 	proven bool
 
 	auto automation
+
+	typeText func(text string) error
 }
 
 func (d *display) password(ask func() (string, error)) (string, error) {
@@ -159,6 +164,56 @@ func (d *display) loop(ctx context.Context, reconnect bool, once func() int) {
 	}
 }
 
+func (d *display) scriptSession(context.Context) *script.Session {
+	return &script.Session{
+		Name: d.title, Kind: "desktop",
+		Write: func(data []byte) error {
+			if d.since.Load() == 0 || d.typeText == nil {
+				return errors.New("the session is not connected")
+			}
+
+			if d.locked {
+				return errors.New("the session is view only")
+			}
+
+			return d.typeText(string(data))
+		},
+		Log:       func(text string) { onMain(func() { say(d.title + ": " + text) }) },
+		Close:     func() { onMain(func() { closeSession(d.session) }) },
+		Reconnect: d.again,
+	}
+}
+
+func (d *display) fire(event string) {
+	if e := engine; e != nil && e.Has(event) {
+		e.Fire(event, d.scriptSession(context.Background()), nil)
+	}
+}
+
+func lines(text string, key func(r rune) error, enter func() error) error {
+	previous := rune(0)
+
+	for _, r := range text {
+		var err error
+
+		switch {
+		case r == '\n' && previous == '\r':
+		case r == '\r' || r == '\n':
+			err = enter()
+		default:
+			err = key(r)
+		}
+
+		if err != nil {
+			return err
+		}
+
+		previous = r
+	}
+
+	return nil
+}
+
 func (d *display) attempt(ctx context.Context, once func() int) int {
 	if d.auto.before != "" {
 		d.say("Before: " + d.auto.before)
@@ -218,6 +273,7 @@ func newDisplay(title, message string) *display {
 
 		return fmt.Sprintf("%d×%d", d.width, d.height)
 	}
+	d.scripted = d.scriptSession
 	d.flags = func() []string {
 		if d.locked {
 			return []string{"view only"}

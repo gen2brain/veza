@@ -431,11 +431,17 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 
 	t.prove(true)
 
+	t.typeText = func(text string) error {
+		return lines(text, c.KeyUnicode, func() error { return c.PressKey(rdpKeys[iup.K_CR].code, false) })
+	}
+
 	t.mu.Lock()
 	t.client = c
 	t.mu.Unlock()
 	t.since.Store(time.Now().Unix())
+	t.fire("connect")
 
+	defer t.fire("disconnect")
 	defer t.since.Store(0)
 
 	t.show()

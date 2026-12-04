@@ -13,6 +13,7 @@ import (
 
 	"github.com/gen2brain/iup-go/iup"
 
+	"github.com/gen2brain/veza/internal/script"
 	"github.com/gen2brain/veza/internal/sshconn"
 	"github.com/gen2brain/veza/internal/store"
 	"github.com/gen2brain/veza/internal/subst"
@@ -46,11 +47,12 @@ type session struct {
 	macros    []store.Macro
 	lookup    subst.Lookup
 
-	local   bool
-	phase   atomic.Value
-	dims    atomic.Value
-	summary func() string
-	flags   func() []string
+	local    bool
+	phase    atomic.Value
+	dims     atomic.Value
+	summary  func() string
+	flags    func() []string
+	scripted func(ctx context.Context) *script.Session
 }
 
 type action struct {
@@ -65,9 +67,60 @@ func connect(n *store.Node) {
 		return
 	}
 
-	s := n.Resolve()
-
 	remember(n)
+
+	e := engine
+	if e == nil || !e.Has("before_connect") {
+		openNode(n)
+
+		return
+	}
+
+	resolved := n.Resolve()
+	c := script.Connection{Name: n.Name, Path: nodePath(n), Address: resolved.Host, User: loginUser(n), Protocol: resolved.Protocol}
+
+	e.BeforeConnect(c, func(ok bool, reason string, change script.Change) {
+		onMain(func() {
+			if !ok {
+				if reason == "" {
+					reason = "refused by " + startupScript
+				}
+
+				say(n.Name + " was not opened: " + reason)
+
+				return
+			}
+
+			openNode(changed(n, change))
+		})
+	})
+}
+
+func changed(n *store.Node, change script.Change) *store.Node {
+	if change == (script.Change{}) {
+		return n
+	}
+
+	c := *n
+	c.Children = nil
+
+	if change.Host != "" {
+		c.Host = change.Host
+	}
+
+	if change.User != "" {
+		c.User = change.User
+	}
+
+	if change.Port > 0 {
+		c.Port = change.Port
+	}
+
+	return &c
+}
+
+func openNode(n *store.Node) {
+	s := n.Resolve()
 
 	switch s.Protocol {
 	case "shell":
@@ -112,6 +165,18 @@ func openShell(title, command string, n *store.Node) {
 
 	s := &session{name: title, view: term, icon: "prompt", node: n, local: true}
 	s.compose()
+	s.scripted = func(context.Context) *script.Session {
+		return &script.Session{
+			Name: s.title, Kind: "terminal",
+			Write: func(data []byte) error {
+				onMain(func() { s.typeIn(data) })
+
+				return nil
+			},
+			Log:   func(text string) { onMain(func() { say(s.title + ": " + text) }) },
+			Close: func() { onMain(func() { closeSession(s) }) },
+		}
+	}
 	term.SetCallback("TERMSIZE_CB", iup.TerminalSizeFunc(func(_ iup.Ihandle, cols, rows int) int {
 		s.dims.Store(fmt.Sprintf("%d×%d", cols, rows))
 
@@ -467,9 +532,14 @@ func sessionEntries(s *session) []iup.Ihandle {
 		entries = append(entries, iup.Submenu("Run script", iup.Menu(list...)))
 	}
 
-	if s.act != nil && engine != nil {
+	if act := s.act; engine != nil && (act != nil || s.scripted != nil) {
+		if act == nil {
+			e := engine
+			act = func(i int) { e.Act(i, s.scripted(context.Background()), nil) }
+		}
+
 		for i, title := range engine.Actions() {
-			entries = append(entries, item(title, func() { s.act(i) }))
+			entries = append(entries, item(title, func() { act(i) }))
 		}
 	}
 

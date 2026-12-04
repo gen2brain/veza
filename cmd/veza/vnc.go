@@ -291,6 +291,24 @@ func (t *vncTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 
 	t.prove(true)
 
+	t.typeText = func(text string) error {
+		press := func(sym uint32) error {
+			if err := c.Key(sym, true); err != nil {
+				return err
+			}
+
+			return c.Key(sym, false)
+		}
+
+		return lines(text, func(r rune) error {
+			if r < 0x100 {
+				return press(uint32(r))
+			}
+
+			return press(0x01000000 | uint32(r))
+		}, func() error { return press(0xFF0D) })
+	}
+
 	done := make(chan struct{})
 	defer close(done)
 
@@ -307,7 +325,9 @@ func (t *vncTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 	t.conn = c
 	t.link.Unlock()
 	t.since.Store(time.Now().Unix())
+	t.fire("connect")
 
+	defer t.fire("disconnect")
 	defer t.since.Store(0)
 
 	t.mu.Lock()

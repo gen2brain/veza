@@ -120,10 +120,91 @@ func nodeAt(path string, kind store.Kind) *store.Node {
 	return found
 }
 
+func scriptSessions(ctx context.Context) []*script.Session {
+	return askMain(func() []*script.Session {
+		var list []*script.Session
+
+		for _, s := range sessions {
+			if s.scripted == nil {
+				continue
+			}
+
+			one := s.scripted(ctx)
+			one.Focus = func() { onMain(func() { showTab(position(s)) }) }
+			list = append(list, one)
+		}
+
+		return list
+	})
+}
+
+func scriptChoose(_ context.Context, title string, items []string) int {
+	return askMain(func() int {
+		return iup.ListDialog(1, title, items, 1, 50, min(len(items), 12), nil) + 1
+	})
+}
+
+func setVariable(name, value string) error {
+	if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "<>: ") {
+		return fmt.Errorf("%q is not a variable name", name)
+	}
+
+	return askMain(func() error {
+		next := make(map[string]string, len(settings.Variables)+1)
+		for k, v := range settings.Variables {
+			next[k] = v
+		}
+
+		next[name] = value
+		settings.Variables = next
+
+		return settings.Save(settingsPath())
+	})
+}
+
 func scriptHost(name string, log func(text string)) script.Host {
 	return script.Host{
-		Unsafe: settings.ScriptsUnsafe,
-		Log:    log,
+		Unsafe:   settings.ScriptsUnsafe,
+		Log:      log,
+		Sessions: scriptSessions,
+		Ask: func(_ context.Context, title, label string, secret bool) (string, bool) {
+			return askMain(func() answer {
+				v, ok := askText(title, label, secret)
+
+				return answer{v, ok}
+			}).unpack()
+		},
+		Choose: scriptChoose,
+		Clipboard: func() string {
+			return askMain(func() string {
+				clipboard := iup.Clipboard()
+				defer iup.Destroy(clipboard)
+
+				return iup.GetAttribute(clipboard, "TEXT")
+			})
+		},
+		SetClipboard: func(text string) {
+			onMain(func() {
+				clipboard := iup.Clipboard()
+				clipboard.SetAttribute("TEXT", text)
+				iup.Destroy(clipboard)
+			})
+		},
+		Variable: func(name string) (string, bool) {
+			type found struct {
+				value string
+				ok    bool
+			}
+
+			v := askMain(func() found {
+				value, ok := settings.Variables[name]
+
+				return found{value, ok}
+			})
+
+			return v.value, v.ok
+		},
+		SetVariable: setVariable,
 		Notify: func(ctx context.Context, title, body string, actions []string) int {
 			if title == "" {
 				title = strings.TrimSuffix(name, ".lua")
