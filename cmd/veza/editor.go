@@ -249,6 +249,14 @@ func editNode(n, parent *store.Node) bool {
 
 	before := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.Before)
 	after := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.After)
+	keep := iup.Toggle("Keep it running while connected")
+	if n.BeforeKeep {
+		keep.SetAttribute("VALUE", "ON")
+	}
+
+	keep.SetAttribute("TIP", "For a tunnel or VPN client: it is started, the connection follows, and it is stopped when the session ends.")
+	wait := number(n.BeforeWait, 0, 3600)
+	wait.SetAttribute("TIP", "How long the command may take, 0 for no limit. When it keeps running: how long to wait before connecting.")
 	rules := iup.Text().SetAttributes("MULTILINE=YES, VISIBLECOLUMNS=36, VISIBLELINES=5, EXPAND=YES, FONTFACE=Monospace")
 	rules.SetAttribute("VALUE", store.FormatExpect(n.Expect))
 
@@ -424,7 +432,7 @@ func editNode(n, parent *store.Node) bool {
 		rules,
 		hint(rulesHint),
 		noExpect,
-		frame("Local commands", "Run before", before, "Run after", after),
+		frame("Local commands", "Run before", before, "", keep, "Seconds", wait, "Run after", after),
 		frame("Script", "Run when connected", onConnect),
 	).SetAttributes("GAP=8")})
 
@@ -562,6 +570,7 @@ func editNode(n, parent *store.Node) bool {
 		}
 		n.Expect, _ = store.ParseExpect(iup.GetAttribute(rules, "VALUE"))
 		n.Before = strings.TrimSpace(iup.GetAttribute(before, "VALUE"))
+		n.BeforeKeep, n.BeforeWait = isOn(keep), max(wait.GetInt("SPINVALUE"), 0)
 		n.After = strings.TrimSpace(iup.GetAttribute(after, "VALUE"))
 
 		if v := jump.GetInt("VALUE"); v >= 1 && v <= len(jumpIDs) {

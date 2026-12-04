@@ -2,10 +2,16 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"image"
 	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -299,5 +305,85 @@ func TestSessionStatus(t *testing.T) {
 
 	if got := sessionStatus(s, now); !strings.HasPrefix(got, "running 2 min 5 s") {
 		t.Errorf("local: %q", got)
+	}
+}
+
+func alive(pid int) bool {
+	p, err := os.FindProcess(pid)
+
+	return err == nil && p.Signal(syscall.Signal(0)) == nil
+}
+
+func TestRunBefore(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses sh")
+	}
+
+	ctx := context.Background()
+
+	out := &output{}
+	stop, err := automation{before: "echo hi"}.runBefore(ctx, out)
+	if err != nil || stop == nil || out.last() != "hi" {
+		t.Fatalf("plain: %v, output %q", err, out.last())
+	}
+
+	stop()
+
+	if _, err := (automation{before: "echo boom; exit 3"}).runBefore(ctx, &output{}); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Errorf("failure: %v", err)
+	}
+
+	began := time.Now()
+	if _, err := (automation{before: "sleep 5", wait: 300 * time.Millisecond}).runBefore(ctx, &output{}); err == nil || !strings.Contains(err.Error(), "did not finish") || time.Since(began) > 4*time.Second {
+		t.Errorf("time limit: %v after %v", err, time.Since(began))
+	}
+
+	if _, err := (automation{before: "echo gone; exit 2", keep: true, wait: 3 * time.Second}).runBefore(ctx, &output{}); err == nil || !strings.Contains(err.Error(), "gone") {
+		t.Errorf("kept command that fails: %v", err)
+	}
+
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	out = &output{print: func(string) {}}
+
+	stop, err = automation{before: "sleep 30 & echo $! > " + pidFile + "; echo up; wait", keep: true, wait: 300 * time.Millisecond}.runBefore(ctx, out)
+	if err != nil {
+		t.Fatalf("keep: %v", err)
+	}
+
+	if !out.quiet.Load() {
+		t.Error("output still printed after connecting")
+	}
+
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(data)))
+	if pid <= 0 || !alive(pid) {
+		t.Fatalf("background child %d not running", pid)
+	}
+
+	began = time.Now()
+	stop()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for alive(pid) && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	if alive(pid) {
+		t.Errorf("child %d still running after stop", pid)
+	}
+
+	if time.Since(began) > 4*time.Second {
+		t.Errorf("stop took %v", time.Since(began))
+	}
+
+	cancelled, cancel := context.WithCancel(ctx)
+	time.AfterFunc(200*time.Millisecond, cancel)
+
+	if _, err := (automation{before: "sleep 5"}).runBefore(cancelled, &output{}); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled: %v", err)
 	}
 }

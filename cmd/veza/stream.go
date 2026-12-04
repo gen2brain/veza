@@ -275,9 +275,17 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 
 		t.setPhase("connecting")
 
-		err := runLocal(ctx, t, "Before", options.before)
+		if options.before != "" {
+			t.print(fmt.Sprintf("\033[2mBefore: %s\033[0m\r\n", options.before))
+		}
+
+		stopBefore, err := options.runBefore(ctx, &output{print: func(text string) { t.print(crlf(text)) }})
 		if err == nil {
 			s, err = start(ctx, t)
+
+			if err != nil {
+				stopBefore()
+			}
 		}
 
 		if err != nil {
@@ -325,6 +333,8 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 		}
 
 		if err == nil {
+			stopBefore()
+
 			if failed := runLocal(ctx, t, "After", options.after); failed != nil {
 				t.print("\033[31m" + failed.Error() + "\033[0m\r\n")
 			}

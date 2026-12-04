@@ -218,6 +218,12 @@ func openRDP(n *store.Node) {
 	t.icon = "window"
 	t.node = n
 	t.lookup = variables(n, resolved.Host, resolved.Port, userName, false)
+
+	if auto, err := automate(n, resolved.Host, resolved.Port, userName); err == nil {
+		t.auto = auto
+	} else {
+		say(err.Error())
+	}
 	t.compose()
 	t.summary = func() string {
 		var text string

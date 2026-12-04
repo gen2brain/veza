@@ -117,6 +117,9 @@ type Node struct {
 	// Before is a local command run before connecting, After one run when the session has ended.
 	Before string `json:"before,omitempty"`
 	After  string `json:"after,omitempty"`
+	// BeforeKeep keeps Before running while the session lasts; BeforeWait is its time limit, or with BeforeKeep the seconds to wait before connecting.
+	BeforeKeep bool `json:"before_keep,omitempty"`
+	BeforeWait int  `json:"before_wait,omitempty"`
 	// Macros are texts typed into the session on request.
 	Macros []Macro `json:"macros,omitempty"`
 
@@ -570,6 +573,17 @@ func (n *Node) Automation() (rules []expect.Rule, before, after string) {
 	}
 
 	return rules, before, after
+}
+
+// BeforeOptions returns BeforeKeep and BeforeWait of the node whose Before applies to n.
+func (n *Node) BeforeOptions() (keep bool, wait int) {
+	for p := n; p != nil; p = p.parent {
+		if p.Before != "" {
+			return p.BeforeKeep, p.BeforeWait
+		}
+	}
+
+	return false, 0
 }
 
 // PasswordOwner returns the node under whose identifier the password of n is kept in the keyring, or nil.

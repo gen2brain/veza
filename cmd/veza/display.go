@@ -47,6 +47,8 @@ type display struct {
 
 	secret string
 	proven bool
+
+	auto automation
 }
 
 func (d *display) password(ask func() (string, error)) (string, error) {
@@ -103,7 +105,7 @@ func (d *display) loop(ctx context.Context, reconnect bool, once func() int) {
 
 		d.setPhase("connecting")
 
-		outcome := once()
+		outcome := d.attempt(ctx, once)
 
 		if ctx.Err() != nil {
 			return
@@ -155,6 +157,40 @@ func (d *display) loop(ctx context.Context, reconnect bool, once func() int) {
 		d.idle.Store(false)
 		d.say("Connecting again...")
 	}
+}
+
+func (d *display) attempt(ctx context.Context, once func() int) int {
+	if d.auto.before != "" {
+		d.say("Before: " + d.auto.before)
+	}
+
+	stop, err := d.auto.runBefore(ctx, &output{})
+	if err != nil {
+		d.say(err.Error())
+
+		return displayFailed
+	}
+
+	outcome := once()
+	stop()
+
+	if outcome != displayFailed && strings.TrimSpace(d.auto.after) != "" {
+		out := &output{}
+		cmd := shell(ctx, d.auto.after)
+		ownGroup(cmd)
+		cmd.Stdout, cmd.Stderr = out, out
+
+		if err := cmd.Run(); err != nil && ctx.Err() == nil {
+			text := "After failed: " + err.Error()
+			if line := out.last(); line != "" {
+				text += ": " + line
+			}
+
+			onMain(func() { say(text) })
+		}
+	}
+
+	return outcome
 }
 
 func (d *display) tell(body string) {

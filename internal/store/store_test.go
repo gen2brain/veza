@@ -362,6 +362,21 @@ func TestAutomation(t *testing.T) {
 	if len(rules) != 1 || rules[0].Pattern != "x" || before != "mine" || after != "inner" {
 		t.Fatalf("own: %v %q %q", rules, before, after)
 	}
+
+	group.BeforeKeep, group.BeforeWait = true, 5
+	inner.BeforeWait = 9
+
+	if keep, wait := plain.BeforeOptions(); !keep || wait != 5 {
+		t.Errorf("options of the inherited Before: %v %d", keep, wait)
+	}
+
+	if keep, wait := own.BeforeOptions(); keep || wait != 0 {
+		t.Errorf("options of the own Before: %v %d", keep, wait)
+	}
+
+	if keep, wait := s.Root.BeforeOptions(); keep || wait != 0 {
+		t.Errorf("no Before: %v %d", keep, wait)
+	}
 }
 
 func TestMacros(t *testing.T) {

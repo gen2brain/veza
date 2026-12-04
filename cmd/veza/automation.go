@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gen2brain/veza/internal/expect"
@@ -113,6 +115,131 @@ type automation struct {
 	fill   func(text string) (string, error)
 	before string
 	after  string
+	keep   bool
+	wait   time.Duration
+}
+
+type output struct {
+	mu    sync.Mutex
+	tail  []byte
+	print func(text string)
+	quiet atomic.Bool
+}
+
+const tailSize = 400
+
+func (o *output) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	o.tail = append(o.tail, p...)
+	if len(o.tail) > tailSize {
+		o.tail = o.tail[len(o.tail)-tailSize:]
+	}
+	o.mu.Unlock()
+
+	if o.print != nil && !o.quiet.Load() {
+		o.print(string(p))
+	}
+
+	return len(p), nil
+}
+
+func (o *output) last() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	lines := strings.Split(strings.TrimSpace(string(o.tail)), "\n")
+
+	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+func noStop() {}
+
+func (a automation) runBefore(ctx context.Context, out *output) (stop func(), err error) {
+	if strings.TrimSpace(a.before) == "" {
+		return noStop, nil
+	}
+
+	failed := func(err error) error {
+		if line := out.last(); line != "" {
+			return fmt.Errorf("Before failed: %w: %s", err, line)
+		}
+
+		return fmt.Errorf("Before failed: %w", err)
+	}
+
+	if !a.keep {
+		run, cancel := ctx, context.CancelFunc(noStop)
+		if a.wait > 0 {
+			run, cancel = context.WithTimeout(ctx, a.wait)
+		}
+		defer cancel()
+
+		cmd := shell(run, a.before)
+		ownGroup(cmd)
+		cmd.Stdout, cmd.Stderr = out, out
+
+		err := cmd.Run()
+
+		switch {
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		case run.Err() != nil:
+			return nil, fmt.Errorf("Before did not finish in %d seconds", int(a.wait.Seconds()))
+		case err != nil:
+			return nil, failed(err)
+		}
+
+		return noStop, nil
+	}
+
+	run, cancel := context.WithCancel(ctx)
+
+	cmd := shell(run, a.before)
+	ownGroup(cmd)
+	cmd.Stdout, cmd.Stderr = out, out
+
+	if err := cmd.Start(); err != nil {
+		cancel()
+
+		return nil, failed(err)
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+
+	var once sync.Once
+
+	stop = func() {
+		once.Do(func() {
+			cancel()
+			<-done
+		})
+	}
+
+	if a.wait <= 0 {
+		out.quiet.Store(true)
+
+		return stop, nil
+	}
+
+	select {
+	case err := <-done:
+		cancel()
+
+		if err != nil {
+			return nil, failed(err)
+		}
+
+		return noStop, nil
+	case <-time.After(a.wait):
+		out.quiet.Store(true)
+
+		return stop, nil
+	case <-ctx.Done():
+		stop()
+
+		return nil, ctx.Err()
+	}
 }
 
 func automate(n *store.Node, host string, port int, userName string) (automation, error) {
@@ -139,6 +266,9 @@ func automate(n *store.Node, host string, port int, userName string) (automation
 
 	a.rules = rules
 	a.fill = func(text string) (string, error) { return subst.Expand(text, later) }
+
+	keep, wait := n.BeforeOptions()
+	a.keep, a.wait = keep, time.Duration(wait)*time.Second
 
 	return a, nil
 }
@@ -170,7 +300,10 @@ func runLocal(ctx context.Context, t *streamTab, what, command string) error {
 
 	t.print(fmt.Sprintf("\033[2m%s: %s\033[0m\r\n", what, command))
 
-	out, err := shell(ctx, command).CombinedOutput()
+	cmd := shell(ctx, command)
+	ownGroup(cmd)
+
+	out, err := cmd.CombinedOutput()
 	if len(out) > 0 {
 		t.print(crlf(string(out)))
 	}

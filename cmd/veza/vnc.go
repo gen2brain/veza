@@ -102,6 +102,12 @@ func openVNC(n *store.Node) {
 	t.locked = resolved.ViewOnly == store.On
 	t.node = n
 	t.lookup = variables(n, resolved.Host, resolved.Port, userName, false)
+
+	if auto, err := automate(n, resolved.Host, resolved.Port, userName); err == nil {
+		t.auto = auto
+	} else {
+		say(err.Error())
+	}
 	t.compose()
 	t.facts = func() [][2]string {
 		rows := [][2]string{{"Encryption", "none (VNC without TLS)"}}
