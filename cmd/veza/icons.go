@@ -116,6 +116,11 @@ func nodeIcon(protocol string) string {
 func withIcon(ih iup.Ihandle, name string) iup.Ihandle {
 	tinted[ih] = name
 	ih.SetAttribute("IMAGE", icon(name))
+	ih.SetCallback("DESTROY_CB", iup.DestroyFunc(func(gone iup.Ihandle) int {
+		delete(tinted, gone)
+
+		return iup.DEFAULT
+	}))
 
 	return ih
 }
