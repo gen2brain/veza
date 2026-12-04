@@ -21,6 +21,7 @@ type command struct {
 var (
 	commands []*command
 	grabbed  bool
+	grabber  iup.Ihandle
 )
 
 func (c *command) shortcut() string {
@@ -183,6 +184,13 @@ func grab(on bool) {
 	refreshMenu()
 }
 
+func released(canvas iup.Ihandle) {
+	if grabber == canvas {
+		grabber = 0
+		grab(false)
+	}
+}
+
 func leaveKey(key, press int) bool {
 	return press == 1 && iup.XKeyBase(key) == iup.K_HOME && iup.IsCtrlXKey(key) && iup.IsAltXKey(key)
 }
@@ -200,6 +208,7 @@ func grabbing(s *session, canvas iup.Ihandle, got func()) {
 	}))
 	canvas.SetCallback("GETFOCUS_CB", iup.GetFocusFunc(func(iup.Ihandle) int {
 		canvas.SetAttribute("KEYBOARDGRAB", yesNo(settings.GrabKeyboard))
+		grabber = canvas
 		grab(true)
 
 		if got != nil {
@@ -208,8 +217,8 @@ func grabbing(s *session, canvas iup.Ihandle, got func()) {
 
 		return iup.DEFAULT
 	}))
-	canvas.SetCallback("KILLFOCUS_CB", iup.KillFocusFunc(func(iup.Ihandle) int {
-		grab(false)
+	canvas.SetCallback("KILLFOCUS_CB", iup.KillFocusFunc(func(ih iup.Ihandle) int {
+		released(ih)
 
 		return iup.DEFAULT
 	}))

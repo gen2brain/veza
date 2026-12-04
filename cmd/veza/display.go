@@ -290,7 +290,9 @@ func newDisplay(title, message string) *display {
 	}
 
 	canvas.SetCallback("ACTION", iup.ActionFunc(d.draw))
-	canvas.SetCallback("DESTROY_CB", iup.DestroyFunc(func(iup.Ihandle) int {
+	canvas.SetCallback("DESTROY_CB", iup.DestroyFunc(func(ih iup.Ihandle) int {
+		released(ih)
+
 		for _, shape := range d.cursors {
 			iup.Destroy(shape)
 		}
