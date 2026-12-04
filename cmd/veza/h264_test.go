@@ -659,3 +659,77 @@ func TestAgo(t *testing.T) {
 		t.Errorf("72h: got %q", got)
 	}
 }
+
+type fakeFile struct {
+	name string
+	size int64
+	mode os.FileMode
+	at   time.Time
+}
+
+func (f fakeFile) Name() string       { return f.name }
+func (f fakeFile) Size() int64        { return f.size }
+func (f fakeFile) Mode() os.FileMode  { return f.mode }
+func (f fakeFile) ModTime() time.Time { return f.at }
+func (f fakeFile) IsDir() bool        { return f.mode.IsDir() }
+func (f fakeFile) Sys() any           { return nil }
+
+func TestSortEntries(t *testing.T) {
+	day := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	list := []os.FileInfo{
+		fakeFile{"b.txt", 300, 0o644, day},
+		fakeFile{"src", 0, os.ModeDir | 0o755, day.Add(time.Hour)},
+		fakeFile{"A.log", 100, 0o600, day.Add(2 * time.Hour)},
+		fakeFile{".cache", 0, os.ModeDir | 0o700, day},
+		fakeFile{"c.bin", 100, 0o755, day.Add(-time.Hour)},
+	}
+
+	names := func() string {
+		var out []string
+		for _, e := range list {
+			out = append(out, e.Name())
+		}
+
+		return strings.Join(out, " ")
+	}
+
+	for _, c := range []struct {
+		col        int
+		descending bool
+		want       string
+	}{
+		{1, false, ".cache src A.log b.txt c.bin"},
+		{1, true, "src .cache c.bin b.txt A.log"},
+		{2, false, ".cache src A.log c.bin b.txt"},
+		{2, true, ".cache src b.txt A.log c.bin"},
+		{3, false, ".cache src c.bin b.txt A.log"},
+		{4, false, ".cache src A.log b.txt c.bin"},
+	} {
+		sortEntries(list, c.col, c.descending)
+		if got := names(); got != c.want {
+			t.Errorf("column %d descending %v: %s, want %s", c.col, c.descending, got, c.want)
+		}
+	}
+
+	file, folder := fakeFile{"notes", 2048, 0o640, day}, fakeFile{"etc", 4096, os.ModeDir | 0o755, day}
+	for _, c := range []struct {
+		e    os.FileInfo
+		col  int
+		want string
+	}{
+		{file, 1, "notes"}, {file, 2, "2.0 kB"}, {file, 3, "2026-12-04 10:00"}, {file, 4, "-rw-r-----"},
+		{folder, 2, ""}, {folder, 4, "drwxr-xr-x"}, {file, 5, ""},
+	} {
+		if got := fileCell(c.e, c.col); got != c.want {
+			t.Errorf("%s column %d: %q, want %q", c.e.Name(), c.col, got, c.want)
+		}
+	}
+
+	if got := itemCount(3, 0); got != "3 items" {
+		t.Errorf("count: %q", got)
+	}
+
+	if got := itemCount(3, 2); got != "3 items, 2 hidden" {
+		t.Errorf("count with hidden: %q", got)
+	}
+}

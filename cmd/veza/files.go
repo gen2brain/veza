@@ -29,6 +29,69 @@ func size(n int64) string {
 	return fmt.Sprintf("%d B", n)
 }
 
+func itemCount(shown, hidden int) string {
+	text := fmt.Sprintf("%d items", shown)
+	if hidden > 0 {
+		text += fmt.Sprintf(", %d hidden", hidden)
+	}
+
+	return text
+}
+
+func fileCell(e os.FileInfo, col int) string {
+	switch col {
+	case 1:
+		return e.Name()
+	case 2:
+		if e.IsDir() {
+			return ""
+		}
+
+		return size(e.Size())
+	case 3:
+		return e.ModTime().Format("2006-01-02 15:04")
+	case 4:
+		return e.Mode().String()
+	}
+
+	return ""
+}
+
+func sortEntries(list []os.FileInfo, col int, descending bool) {
+	sort.SliceStable(list, func(i, j int) bool {
+		a, b := list[i], list[j]
+		if a.IsDir() != b.IsDir() {
+			return a.IsDir()
+		}
+
+		var less, equal bool
+
+		switch col {
+		case 2:
+			less, equal = a.Size() < b.Size(), a.Size() == b.Size()
+		case 3:
+			less, equal = a.ModTime().Before(b.ModTime()), a.ModTime().Equal(b.ModTime())
+		case 4:
+			less, equal = a.Mode() < b.Mode(), a.Mode() == b.Mode()
+		}
+
+		if col == 1 || equal {
+			x, y := strings.ToLower(a.Name()), strings.ToLower(b.Name())
+			less, equal = x < y, x == y
+
+			if col != 1 {
+				return less
+			}
+		}
+
+		if descending {
+			return !less && !equal
+		}
+
+		return less
+	})
+}
+
 type filePane struct {
 	box    iup.Ihandle
 	files  *sftp.Client
@@ -98,13 +161,44 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 	p := &filePane{files: files, stop: stop}
 
 	where := iup.Text().SetAttributes("EXPAND=HORIZONTAL, VISIBLECOLUMNS=10")
-	list := iup.List().SetAttributes("EXPAND=YES, VISIBLELINES=4, VISIBLECOLUMNS=10, FONTFACE=Monospace")
+	table := iup.Table().SetAttributes(`NUMCOL=4, VIRTUALMODE=YES, SHOWIMAGE=YES, SELECTIONMODE=MULTIPLE, SORTABLE=YES,
+		USERRESIZE=YES, SHOWGRID=NO, FOCUSFEEDBACK=NO, EXPAND=YES`)
+	table.SetAttributes(map[string]string{
+		"TITLE1": "Name", "TITLE2": "Size", "TITLE3": "Modified", "TITLE4": "Permissions",
+		"ALIGNMENT2": "ARIGHT", "RASTERWIDTH1": "180", "RASTERWIDTH2": "70", "RASTERWIDTH3": "125",
+	})
 	status := iup.Label("").SetAttributes(`EXPAND=HORIZONTAL, FGCOLOR="128 128 128"`)
 
 	var (
-		entries []os.FileInfo
-		busy    bool
+		all, entries []os.FileInfo
+		busy, hidden bool
+		sortColumn   = 1
+		descending   bool
 	)
+
+	arrange := func(keep map[string]bool) {
+		entries = entries[:0]
+
+		for _, e := range all {
+			if hidden || !strings.HasPrefix(e.Name(), ".") {
+				entries = append(entries, e)
+			}
+		}
+
+		sortEntries(entries, sortColumn, descending)
+		table.SetAttribute("NUMLIN", len(entries))
+
+		marks := make([]byte, len(entries))
+		for i, e := range entries {
+			marks[i] = '-'
+			if keep[e.Name()] {
+				marks[i] = '+'
+			}
+		}
+
+		table.SetAttribute("SELECTEDLINES", string(marks))
+		table.SetAttribute("REDRAW", "YES")
+	}
 
 	say := func(text string) { status.SetAttribute("TITLE", text) }
 	p.say = say
@@ -126,37 +220,28 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 			return
 		}
 
-		sort.Slice(found, func(i, j int) bool {
-			if found[i].IsDir() != found[j].IsDir() {
-				return found[i].IsDir()
-			}
-
-			return strings.ToLower(found[i].Name()) < strings.ToLower(found[j].Name())
-		})
-
-		dir, entries = target, found
+		dir, all = target, found
 		where.SetAttribute("VALUE", dir)
-		list.SetAttribute("REMOVEITEM", "ALL")
+		arrange(nil)
 
-		for i, e := range entries {
-			name, detail := e.Name(), size(e.Size())
-			if e.IsDir() {
-				name, detail = name+"/", ""
+		say(itemCount(len(entries), len(all)-len(entries)))
+	}
+
+	chosen := func() []os.FileInfo {
+		var out []os.FileInfo
+
+		for i, c := range iup.GetAttribute(table, "SELECTEDLINES") {
+			if c == '+' && i < len(entries) {
+				out = append(out, entries[i])
 			}
-
-			if r := []rune(name); len(r) > 20 {
-				name = string(r[:19]) + "…"
-			}
-
-			iup.SetAttributeId(list, "", i+1, fmt.Sprintf("%-20s %8s  %s", name, detail, e.ModTime().Format("2006-01-02 15:04")))
 		}
 
-		say(fmt.Sprintf("%d items", len(entries)))
+		return out
 	}
 
 	selected := func() os.FileInfo {
-		if v := list.GetInt("VALUE"); v >= 1 && v <= len(entries) {
-			return entries[v-1]
+		if list := chosen(); len(list) == 1 {
+			return list[0]
 		}
 
 		return nil
@@ -211,12 +296,33 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 	}
 
 	download := func() {
-		e := selected()
-		if e == nil {
+		list := chosen()
+		if len(list) == 0 {
 			say("Choose what to download first.")
 
 			return
 		}
+
+		if len(list) > 1 {
+			into := chooseFolder(fmt.Sprintf("Download %d items into", len(list)), "")
+			if into == "" {
+				return
+			}
+
+			run(fmt.Sprintf("Download of %d items", len(list)), func(progress func(string, int64)) error {
+				for _, e := range list {
+					if err := sshconn.Download(ctx, files, path.Join(dir, e.Name()), filepath.Join(into, e.Name()), progress); err != nil {
+						return err
+					}
+				}
+
+				return nil
+			})
+
+			return
+		}
+
+		e := list[0]
 
 		var local string
 
@@ -266,23 +372,36 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 	}
 
 	remove := func() {
-		e := selected()
-		if e == nil {
+		list := chosen()
+		if len(list) == 0 {
 			return
 		}
 
-		question := "Delete " + e.Name() + " on the remote host?"
-		if e.IsDir() {
-			question = "Delete the folder " + e.Name() + " and everything in it on the remote host?"
+		what := list[0].Name()
+
+		question := "Delete " + what + " on the remote host?"
+		if list[0].IsDir() {
+			question = "Delete the folder " + what + " and everything in it on the remote host?"
+		}
+
+		if len(list) > 1 {
+			what = fmt.Sprintf("%d items", len(list))
+			question = "Delete " + what + " on the remote host? Folders are deleted with everything in them."
 		}
 
 		if iup.Alarm("Delete", question, "Cancel", "Delete", "") != 2 {
 			return
 		}
 
-		target := path.Join(dir, e.Name())
+		run("Deleting "+what, func(func(string, int64)) error {
+			for _, e := range list {
+				if err := sshconn.Remove(files, path.Join(dir, e.Name())); err != nil {
+					return err
+				}
+			}
 
-		run("Deleting "+e.Name(), func(func(string, int64)) error { return sshconn.Remove(files, target) })
+			return nil
+		})
 	}
 
 	folder := func() {
@@ -320,9 +439,32 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 		p.open(dir)
 	}
 
+	names := func() map[string]bool {
+		keep := map[string]bool{}
+		for _, e := range chosen() {
+			keep[e.Name()] = true
+		}
+
+		return keep
+	}
+
+	toggleHidden := func() {
+		hidden = !hidden
+		arrange(names())
+		say(itemCount(len(entries), len(all)-len(entries)))
+	}
+
 	actions := func() {
-		entries := []iup.Ihandle{
+		count := len(chosen())
+		showHidden := "Show hidden files"
+		if hidden {
+			showHidden = "Hide hidden files"
+		}
+
+		menu := []iup.Ihandle{
 			item("Refresh", func() { p.open(dir) }),
+			item(showHidden, toggleHidden),
+			iup.Separator(),
 			item("Download...", download),
 			item("Upload a file...", func() { upload(chooseFile("Upload a file", "")) }),
 			item("Upload a folder...", func() { upload(chooseFolder("Upload a folder", "")) }),
@@ -332,34 +474,82 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 			item("Delete", remove),
 		}
 
-		if selected() == nil {
-			for _, i := range []int{1, 6, 7} {
-				entries[i].SetAttribute("ACTIVE", "NO")
+		if count == 0 {
+			for _, i := range []int{3, 9} {
+				menu[i].SetAttribute("ACTIVE", "NO")
 			}
 		}
 
-		popup(entries)
+		if count != 1 {
+			menu[8].SetAttribute("ACTIVE", "NO")
+		}
+
+		popup(menu)
 	}
 
-	list.SetCallback("DBLCLICK_CB", iup.DblclickFunc(func(iup.Ihandle, int, string) int {
+	enter := func() {
 		if e := selected(); e != nil && (e.IsDir() || e.Mode()&os.ModeSymlink != 0) {
 			p.open(path.Join(dir, e.Name()))
 		} else if e != nil {
 			download()
 		}
+	}
 
-		return iup.DEFAULT
+	table.SetCallback("VALUE_CB", iup.TableValueFunc(func(_ iup.Ihandle, lin, col int) string {
+		if lin < 1 || lin > len(entries) {
+			return ""
+		}
+
+		return fileCell(entries[lin-1], col)
 	}))
-	list.SetCallback("BUTTON_CB", iup.ButtonFunc(func(_ iup.Ihandle, button, pressed, x, y int, _ string) int {
-		if button == iup.BUTTON3 && pressed == 0 {
-			if pos := iup.ConvertXYToPos(list, x, y); pos >= 1 {
-				list.SetAttribute("VALUE", pos)
-			}
+	table.SetCallback("IMAGE_CB", iup.TableImageFunc(func(_ iup.Ihandle, lin, col int) string {
+		if col != 1 || lin < 1 || lin > len(entries) {
+			return ""
+		}
 
-			actions()
+		if entries[lin-1].IsDir() {
+			return icon("folder")
+		}
+
+		return icon("file")
+	}))
+	table.SetCallback("SORT_CB", iup.TableSortFunc(func(_ iup.Ihandle, col int) int {
+		if col == sortColumn {
+			descending = !descending
+		} else {
+			sortColumn, descending = col, false
+		}
+
+		arrange(names())
+		table.SetAttributeId("SORTSIGN", col, map[bool]string{false: "UP", true: "DOWN"}[descending])
+
+		return iup.IGNORE
+	}))
+	table.SetCallback("CLICK_CB", iup.ClickFunc(func(_ iup.Ihandle, lin, _ int, status string) int {
+		if iup.IsDouble(status) && lin >= 1 && lin <= len(entries) {
+			enter()
 		}
 
 		return iup.DEFAULT
+	}))
+	table.SetCallback("RIGHTCLICK_CB", iup.TableRightClickFunc(func(iup.Ihandle, int, int) int {
+		actions()
+
+		return iup.DEFAULT
+	}))
+	table.SetCallback("K_ANY", iup.KAnyFunc(func(_ iup.Ihandle, key int) int {
+		switch key {
+		case iup.K_CR:
+			enter()
+		case iup.K_BS:
+			p.open(path.Dir(dir))
+		case iup.K_DEL:
+			remove()
+		default:
+			return iup.CONTINUE
+		}
+
+		return iup.IGNORE
 	}))
 	where.SetCallback("K_ANY", iup.KAnyFunc(func(_ iup.Ihandle, key int) int {
 		if key == iup.K_CR {
@@ -379,13 +569,13 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 	).SetAttributes("NGAP=4, ALIGNMENT=ACENTER")
 
 	bar := iup.Hbox(
-		button("Actions", actions).SetAttribute("TIP", "Download, upload, new folder, rename, delete (also a right click in the list)"),
+		button("Actions", actions).SetAttribute("TIP", "Download, upload, new folder, rename, delete, hidden files (also a right click in the list)"),
 		p.follow,
 		iup.Fill(),
 		button("Close", closed).SetAttribute("TIP", "Close the file pane; a running transfer is stopped"),
 	).SetAttributes("NGAP=6, ALIGNMENT=ACENTER")
 
-	p.box = iup.Vbox(top, bar, list, status).SetAttributes("NMARGIN=6x6, NGAP=6")
+	p.box = iup.Vbox(top, bar, table, status).SetAttributes("NMARGIN=6x6, NGAP=6")
 	p.open(dir)
 
 	return p, nil
