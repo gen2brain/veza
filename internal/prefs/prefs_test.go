@@ -17,8 +17,7 @@ func TestLoadSave(t *testing.T) {
 
 	p.Appearance = "dark"
 	p.StartShell = true
-	p.Font = "Hack"
-	p.FontSize = 14
+	p.Font = "Hack, 14"
 	p.Keepalive = 0
 	p.LogDir = "/var/log/veza"
 	p.Variables = map[string]string{"domain": "lab.example"}
@@ -39,7 +38,7 @@ func TestLoadSave(t *testing.T) {
 		t.Errorf("files left: %v", left)
 	}
 
-	os.WriteFile(path, []byte(`{"appearance": "pink", "cursor": "dot", "font_size": 500, "scrollback": -1, "keepalive": 99999, "start_shell": true, "bell": "gong", "quick_protocol": "ftp"}`), 0o600)
+	os.WriteFile(path, []byte(`{"appearance": "pink", "cursor": "dot", "font": " ", "scrollback": -1, "keepalive": 99999, "start_shell": true, "bell": "gong", "quick_protocol": "ftp"}`), 0o600)
 
 	fixed, err := Load(path)
 	want := Default()
@@ -49,10 +48,10 @@ func TestLoadSave(t *testing.T) {
 		t.Errorf("out of range values: %+v, %v", fixed, err)
 	}
 
-	os.WriteFile(path, []byte(`{"font_size": 13}`), 0o600)
+	os.WriteFile(path, []byte(`{"font": "Hack, Bold 13"}`), 0o600)
 
 	partial, _ := Load(path)
-	if partial.FontSize != 13 || partial.StartShell || !partial.CloseToTray || partial.Scrollback != 10000 || !partial.RememberWindow || !partial.HardwareVideo || !partial.GrabKeyboard ||
+	if partial.Font != "Hack, Bold 13" || partial.StartShell || !partial.CloseToTray || partial.Scrollback != 10000 || !partial.RememberWindow || !partial.HardwareVideo || !partial.GrabKeyboard ||
 		partial.Bell != "off" || partial.QuickProtocol != "ssh" {
 		t.Errorf("a partial file loses the defaults: %+v", partial)
 	}
@@ -71,10 +70,8 @@ func TestNormalize(t *testing.T) {
 		change func(*Prefs)
 		check  func(Prefs) bool
 	}{
-		{func(p *Prefs) { p.FontSize = 5 }, func(p Prefs) bool { return p.FontSize == 5 }},
-		{func(p *Prefs) { p.FontSize = 4 }, func(p Prefs) bool { return p.FontSize == d.FontSize }},
-		{func(p *Prefs) { p.FontSize = 72 }, func(p Prefs) bool { return p.FontSize == 72 }},
-		{func(p *Prefs) { p.FontSize = 73 }, func(p Prefs) bool { return p.FontSize == d.FontSize }},
+		{func(p *Prefs) { p.Font = "Hack 9" }, func(p Prefs) bool { return p.Font == "Hack 9" }},
+		{func(p *Prefs) { p.Font = "" }, func(p Prefs) bool { return p.Font == d.Font }},
 		{func(p *Prefs) { p.Scrollback = 0 }, func(p Prefs) bool { return p.Scrollback == 0 }},
 		{func(p *Prefs) { p.Scrollback = 1000000 }, func(p Prefs) bool { return p.Scrollback == 1000000 }},
 		{func(p *Prefs) { p.Scrollback = 1000001 }, func(p Prefs) bool { return p.Scrollback == d.Scrollback }},

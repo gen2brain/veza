@@ -426,7 +426,7 @@ func TestMacros(t *testing.T) {
 	}
 
 	s := New(filepath.Join(t.TempDir(), "c.json"))
-	group := &Node{Kind: Group, Name: "g", Macros: []Macro{{Name: "a", Text: "outer"}, {Name: "b", Text: "kept"}}, Settings: Settings{Cluster: "lab", Scheme: "Nord", Font: "Hack", FontSize: 14, Backspace: "bs", TabTitle: "<NAME>", Sound: "off"}}
+	group := &Node{Kind: Group, Name: "g", Macros: []Macro{{Name: "a", Text: "outer"}, {Name: "b", Text: "kept"}}, Settings: Settings{Cluster: "lab", Scheme: "Nord", Font: "Hack, 14", Backspace: "bs", TabTitle: "<NAME>", Sound: "off"}}
 	leaf := &Node{Kind: Connection, Name: "c", Macros: []Macro{{Name: "c", Text: "own"}, {Name: "a", Text: "nearer"}}}
 
 	if err := s.Add(s.Root, group); err != nil {
@@ -446,13 +446,13 @@ func TestMacros(t *testing.T) {
 		t.Errorf("cluster: %q", got)
 	}
 
-	if got := leaf.Resolve(); got.Scheme != "Nord" || got.Font != "Hack" || got.FontSize != 14 || got.Backspace != "bs" || got.TabTitle != "<NAME>" || got.Sound != "off" {
+	if got := leaf.Resolve(); got.Scheme != "Nord" || got.Font != "Hack, 14" || got.Backspace != "bs" || got.TabTitle != "<NAME>" || got.Sound != "off" {
 		t.Errorf("terminal of the group: %+v", got)
 	}
 
-	leaf.Scheme, leaf.FontSize = "Tango", 9
+	leaf.Scheme, leaf.Font = "Tango", "Hack, 9"
 
-	if got := leaf.Resolve(); got.Scheme != "Tango" || got.Font != "Hack" || got.FontSize != 9 {
+	if got := leaf.Resolve(); got.Scheme != "Tango" || got.Font != "Hack, 9" {
 		t.Errorf("terminal of the connection: %+v", got)
 	}
 }
@@ -462,7 +462,7 @@ func TestInheritAll(t *testing.T) {
 	outer := &Node{Kind: Group, Name: "outer", Settings: Settings{
 		Protocol: "serial", Port: 7000, User: "u", Key: "/k", Agent: Off, ForwardX11: On, ForwardAgent: On, Password: KeePass,
 		Entry: "e1", Jump: None, ProxyCommand: "nc %h %p", Legacy: On, Reconnect: On, Log: On, Cluster: "c", Domain: "D",
-		ViewOnly: On, Baud: 9600, Framing: "7E1", Scheme: "s", Font: "f", FontSize: 9, Backspace: "bs", TabTitle: "t", Sound: Off,
+		ViewOnly: On, Baud: 9600, Framing: "7E1", Scheme: "s", Font: "f, 9", Backspace: "bs", TabTitle: "t", Sound: Off,
 	}}
 	inner := &Node{Kind: Group, Name: "inner"}
 	leaf := &Node{Kind: Connection, Name: "leaf", Settings: Settings{Host: "h", Device: "/dev/ttyS0"}}

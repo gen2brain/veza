@@ -62,10 +62,8 @@ type Prefs struct {
 	// LogTimes starts every line of a session log with the time.
 	LogTimes bool `json:"log_times"`
 
-	// Font is the terminal font family; empty takes the monospaced font of the system.
+	// Font is the terminal font as an IUP FONT value, such as "Monospace, 11".
 	Font string `json:"font"`
-	// FontSize is the terminal font size in points.
-	FontSize int `json:"font_size"`
 	// Scrollback is the number of history lines of a terminal.
 	Scrollback int `json:"scrollback"`
 	// Cursor is block, bar or underline.
@@ -113,7 +111,7 @@ func Default() Prefs {
 		CloseToTray:    true,
 		Notify:         true,
 		TabTitle:       "<WINDOW>",
-		FontSize:       11,
+		Font:           "Monospace, 11",
 		Scrollback:     10000,
 		Cursor:         "block",
 		Backspace:      "del",
@@ -153,8 +151,8 @@ func (p *Prefs) Normalize() {
 		p.Backspace = d.Backspace
 	}
 
-	if p.FontSize < 5 || p.FontSize > 72 {
-		p.FontSize = d.FontSize
+	if strings.TrimSpace(p.Font) == "" {
+		p.Font = d.Font
 	}
 
 	if p.Scrollback < 0 || p.Scrollback > 1000000 {

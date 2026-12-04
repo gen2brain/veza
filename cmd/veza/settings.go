@@ -1,7 +1,7 @@
 package main
 
 import (
-	"fmt"
+	"cmp"
 	"os"
 	"path/filepath"
 	"sort"
@@ -38,17 +38,13 @@ func logDir() string {
 }
 
 func styleTerminal(term iup.Ihandle, n *store.Node) {
-	family, size, scheme, backspace := settings.Font, settings.FontSize, settings.Scheme, settings.Backspace
+	font, scheme, backspace := settings.Font, settings.Scheme, settings.Backspace
 
 	if n != nil {
 		own := n.Resolve()
 
 		if own.Font != "" {
-			family = own.Font
-		}
-
-		if own.FontSize != 0 {
-			size = own.FontSize
+			font = own.Font
 		}
 
 		if own.Scheme != "" {
@@ -60,11 +56,7 @@ func styleTerminal(term iup.Ihandle, n *store.Node) {
 		}
 	}
 
-	if family == "" {
-		family = "Monospace"
-	}
-
-	term.SetAttribute("FONT", fmt.Sprintf("%s, %d", family, size))
+	term.SetAttribute("FONT", font)
 	if term.GetInt("SCROLLBACKLINES") != settings.Scrollback {
 		term.SetAttribute("SCROLLBACKLINES", settings.Scrollback)
 	}
@@ -139,6 +131,26 @@ func picked(list iup.Ihandle, values []string) string {
 func number(value, low, high int) iup.Ihandle {
 	return iup.Text().SetAttributes("SPIN=YES, VISIBLECOLUMNS=6").
 		SetAttribute("SPINMIN", low).SetAttribute("SPINMAX", high).SetAttribute("SPINVALUE", value)
+}
+
+func fontPicker(font iup.Ihandle, fallback string) iup.Ihandle {
+	b := iup.Button("...").SetAttributes("PADDING=6x2")
+	b.SetCallback("ACTION", iup.ActionFunc(func(ih iup.Ihandle) int {
+		dlg := iup.FontDlg().SetAttribute("TITLE", "Terminal font")
+		dlg.SetAttribute("VALUE", cmp.Or(strings.TrimSpace(iup.GetAttribute(font, "VALUE")), fallback))
+		iup.SetAttributeHandle(dlg, "PARENTDIALOG", iup.GetDialog(ih))
+		defer iup.Destroy(dlg)
+
+		iup.Popup(dlg, iup.CENTERPARENT, iup.CENTERPARENT)
+
+		if dlg.GetInt("STATUS") == 1 {
+			font.SetAttribute("VALUE", iup.GetAttribute(dlg, "VALUE"))
+		}
+
+		return iup.DEFAULT
+	}))
+
+	return iup.Hbox(font, b).SetAttributes("NGAP=4, ALIGNMENT=ACENTER")
 }
 
 var frameLabels []iup.Ihandle
@@ -230,8 +242,7 @@ func showSettings() {
 	grabKeyboard.SetAttribute("TIP", "While a remote desktop has the focus, Alt+Tab, the Windows or Super key and similar shortcuts go to it instead of this computer; Ctrl+Alt+Home gives them back")
 	logTimes := toggle(settings.LogTimes)
 
-	font := iup.Text().SetAttributes("VISIBLECOLUMNS=16").SetAttribute("VALUE", settings.Font).SetAttribute("CUEBANNER", "Monospace")
-	fontSize := number(settings.FontSize, 5, 72)
+	font := iup.Text().SetAttributes("VISIBLECOLUMNS=20").SetAttribute("VALUE", settings.Font).SetAttribute("CUEBANNER", prefs.Default().Font)
 	scrollback := number(settings.Scrollback, 0, 1000000)
 	cursor := dropdown(prefs.Cursors, settings.Cursor)
 	blink := toggle(settings.CursorBlink)
@@ -320,7 +331,7 @@ func showSettings() {
 		appearance:   "System follows the light or dark setting of the desktop.",
 		confirmClose: "Asks before the window is closed while more than one session is open.",
 		closeToTray:  "Closing the window hides it and the sessions stay connected; Quit in the icon's menu ends them.",
-		font:         "A monospaced font family. Empty takes the one of the system.",
+		font:         "The font of every terminal, with its size; ... opens the font dialog. A monospaced font keeps the columns straight.",
 		scrollback:   "How many lines a terminal keeps above the screen.",
 		autocopy:     "Selecting text in a terminal copies it to the clipboard at once.",
 		colors:       "The text, background and 16 base colors of every terminal.",
@@ -346,7 +357,7 @@ func showSettings() {
 			frame("Quick connect", "Protocol", quickProtocol),
 		).SetAttributes("GAP=10")},
 		{"Terminal", "Font, history and cursor of every terminal.", iup.Vbox(
-			frame("Text", "Font", font, "Size", fontSize, "Colors", colors, "Cursor", cursor, "Cursor blinks", blink),
+			frame("Text", "Font", fontPicker(font, prefs.Default().Font), "Colors", colors, "Cursor", cursor, "Cursor blinks", blink),
 			frame("History", "Lines kept", scrollback, "Jump to the end on new text", scrollOutput, "Jump to the end on a key", scrollKey),
 			frame("Keys and mouse", "Backspace sends", backspace, "Copy when selecting", autocopy, "Clickable links", links, "When the bell rings", bell),
 		).SetAttributes("GAP=10")},
@@ -423,7 +434,6 @@ func showSettings() {
 		next.GrabKeyboard = isOn(grabKeyboard)
 		next.LogTimes = isOn(logTimes)
 		next.Font = strings.TrimSpace(iup.GetAttribute(font, "VALUE"))
-		next.FontSize, _ = strconv.Atoi(iup.GetAttribute(fontSize, "VALUE"))
 		next.Scrollback, _ = strconv.Atoi(iup.GetAttribute(scrollback, "VALUE"))
 		next.Cursor = picked(cursor, prefs.Cursors)
 		next.CursorBlink = isOn(blink)

@@ -226,14 +226,7 @@ func editNode(n, parent *store.Node) bool {
 	backspace.list.SetAttribute("TIP", "Old devices often want Control+H; Ctrl+Backspace sends the other one.")
 
 	font := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.Font)
-	font.SetAttribute("CUEBANNER", or(inherited.Font, or(settings.Font, "Monospace")))
-
-	if inherited.FontSize == 0 {
-		inherited.FontSize = settings.FontSize
-	}
-
-	fontSize := number(n.FontSize, 0, 72)
-	fontSize.SetAttribute("TIP", fmt.Sprintf("0 takes the inherited size (%d)", inherited.FontSize))
+	font.SetAttribute("CUEBANNER", or(inherited.Font, settings.Font))
 
 	domain := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.Domain)
 	domain.SetAttribute("CUEBANNER", inherited.Domain)
@@ -389,7 +382,7 @@ func editNode(n, parent *store.Node) bool {
 		).SetAttributes("GAP=10")},
 		{"Session", "What happens while it runs.", iup.Vbox(
 			frame("Session", "When it drops", reconnect.list, "Session log", logging.list, "Cluster", cluster),
-			frame("Terminal", "Colors", scheme.list, "Font", font, "Size", fontSize, "Backspace sends", backspace.list),
+			frame("Terminal", "Colors", scheme.list, "Font", fontPicker(font, or(inherited.Font, settings.Font)), "Backspace sends", backspace.list),
 			frame("Remote desktop", "Domain", domain, "Input", viewOnly.list, "Sound", sound.list),
 		).SetAttributes("GAP=10")},
 	}
@@ -573,11 +566,6 @@ func editNode(n, parent *store.Node) bool {
 		n.Scheme = scheme.value()
 		n.Backspace = backspace.value()
 		n.Font = strings.TrimSpace(iup.GetAttribute(font, "VALUE"))
-		n.FontSize = 0
-
-		if size := fontSize.GetInt("VALUE"); size >= 5 && size <= 72 {
-			n.FontSize = size
-		}
 		n.Macros, _ = store.ParseMacros(iup.GetAttribute(macros, "VALUE"))
 		n.NoExpect = iup.GetAttribute(noExpect, "VALUE") == "ON"
 		n.Script = ""
