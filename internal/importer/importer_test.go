@@ -541,3 +541,112 @@ func TestMRemoteNG(t *testing.T) {
 		}
 	}
 }
+
+func TestRDCMan(t *testing.T) {
+	dir := t.TempDir()
+
+	write(t, dir, "new.rdg", "\xEF\xBB\xBF"+`<?xml version="1.0" encoding="utf-8"?>
+<RDCMan programVersion="2.7" schemaVersion="3">
+  <file>
+    <credentialsProfiles>
+      <credentialsProfile inherit="None">
+        <profileName scope="Local">ops</profileName>
+        <userName>LAB\operator</userName>
+        <password>AQAAANCMnd8B</password>
+        <domain />
+      </credentialsProfile>
+    </credentialsProfiles>
+    <properties><expanded>True</expanded><name>new</name></properties>
+    <smartGroup><properties><name>All</name></properties><ruleGroup operator="All" /></smartGroup>
+    <group>
+      <properties><expanded>True</expanded><name>Office</name></properties>
+      <logonCredentials inherit="None">
+        <profileName scope="Local">Custom</profileName>
+        <userName>anna</userName>
+        <password>AQAAANCMnd8B</password>
+        <domain>CORP</domain>
+      </logonCredentials>
+      <server>
+        <properties><displayName>Front desk</displayName><name>desk.corp</name></properties>
+        <connectionSettings inherit="None"><port>3390</port></connectionSettings>
+      </server>
+      <server>
+        <properties><name>files.corp</name></properties>
+        <logonCredentials inherit="FromParent" />
+        <connectionSettings inherit="None"><port>3389</port></connectionSettings>
+      </server>
+      <group>
+        <properties><name>Lab</name></properties>
+        <server>
+          <properties><name>bench</name></properties>
+          <logonCredentials inherit="None"><profileName scope="File">ops</profileName></logonCredentials>
+        </server>
+        <server>
+          <properties><name>global</name></properties>
+          <logonCredentials inherit="None"><profileName scope="Global">shared</profileName><userName>stale</userName></logonCredentials>
+        </server>
+        <server>
+          <properties><name>self</name></properties>
+          <logonCredentials inherit="None"><profileName scope="Local">Custom</profileName><userName>me</userName><domain>[server]</domain></logonCredentials>
+        </server>
+      </group>
+      <group><properties><name>Empty</name></properties></group>
+    </group>
+  </file>
+  <connected /><favorites /><recentlyUsed />
+</RDCMan>`)
+
+	write(t, dir, "old.rdg", `<?xml version="1.0" encoding="utf-8"?>
+<RDCMan schemaVersion="1">
+  <version>2.2</version>
+  <file>
+    <properties><name>old</name><logonCredentials inherit="FromParent" /></properties>
+    <group>
+      <properties>
+        <name>Branch</name>
+        <logonCredentials inherit="None"><userName>BRANCH\clerk</userName><domain /><password storeAsClearText="False">AQAA</password></logonCredentials>
+      </properties>
+      <server>
+        <name>till</name>
+        <displayName>Till 1</displayName>
+        <connectionSettings inherit="None"><port>3400</port></connectionSettings>
+      </server>
+    </group>
+  </file>
+</RDCMan>`)
+
+	write(t, dir, "other.xml", `<?xml version="1.0"?><settings><file /></settings>`)
+
+	nodes, err := RDCMan(filepath.Join(dir, "new.rdg"))
+	if err != nil || len(nodes) != 1 || nodes[0].Name != "Office" || len(nodes[0].Children) != 3 {
+		t.Fatalf("new layout: %v %v", nodes, err)
+	}
+
+	office := nodes[0].Children
+	desk, files, lab := office[0], office[1], office[2].Children
+
+	if desk.Name != "Front desk" || desk.Host != "desk.corp" || desk.Protocol != "rdp" || desk.Port != 3390 || desk.User != "anna" || desk.Domain != "CORP" {
+		t.Errorf("desk: %q %+v", desk.Name, desk.Settings)
+	}
+
+	if files.Name != "files.corp" || files.Port != 0 || files.User != "anna" {
+		t.Errorf("files: %q %+v", files.Name, files.Settings)
+	}
+
+	if len(lab) != 3 || lab[0].User != "operator" || lab[0].Domain != "LAB" || lab[1].User != "" || lab[2].User != "me" || lab[2].Domain != "self" {
+		t.Errorf("lab: %+v", lab)
+	}
+
+	old, err := RDCMan(filepath.Join(dir, "old.rdg"))
+	if err != nil || len(old) != 1 || old[0].Name != "Branch" || len(old[0].Children) != 1 {
+		t.Fatalf("old layout: %v %v", old, err)
+	}
+
+	if till := old[0].Children[0]; till.Name != "Till 1" || till.Host != "till" || till.Port != 3400 || till.User != "clerk" || till.Domain != "BRANCH" {
+		t.Errorf("till: %q %+v", till.Name, till.Settings)
+	}
+
+	if _, err := RDCMan(filepath.Join(dir, "other.xml")); err == nil {
+		t.Error("an XML file of another program was accepted")
+	}
+}

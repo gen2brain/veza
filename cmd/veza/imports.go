@@ -86,6 +86,34 @@ func keepImported(passwords map[string]string) string {
 	return fmt.Sprintf("%d passwords were put into the keyring.", kept)
 }
 
+func importFiles(title string, files []string, read func(path string) ([]*store.Node, error)) {
+	if len(files) == 0 {
+		return
+	}
+
+	importInto(title, files[0], nil, func() ([]*store.Node, error) {
+		var (
+			nodes []*store.Node
+			first error
+		)
+
+		for _, file := range files {
+			got, err := read(file)
+			if err != nil && first == nil {
+				first = err
+			}
+
+			nodes = append(nodes, got...)
+		}
+
+		if len(nodes) == 0 {
+			return nil, first
+		}
+
+		return nodes, nil
+	})
+}
+
 func importMenu() iup.Ihandle {
 	home, _ := os.UserHomeDir()
 	putty := filepath.Join(home, ".putty", "sessions")
@@ -143,32 +171,11 @@ func importMenu() iup.Ihandle {
 				}
 			})
 		}),
+		item("Remote Desktop Connection Manager...", func() {
+			importFiles("RDCMan", chooseFiles("Remote Desktop Connection Manager files", home, "*.rdg;*.RDG", "RDCMan files (.rdg)"), importer.RDCMan)
+		}),
 		item("Remote Desktop files...", func() {
-			files := chooseFiles("Remote Desktop files", home, "*.rdp;*.RDP", "Remote Desktop files (.rdp)")
-			if len(files) == 0 {
-				return
-			}
-
-			importInto("Remote Desktop files", files[0], nil, func() ([]*store.Node, error) {
-				var nodes []*store.Node
-
-				var first error
-
-				for _, file := range files {
-					read, err := importer.RDPFile(file)
-					if err != nil && first == nil {
-						first = err
-					}
-
-					nodes = append(nodes, read...)
-				}
-
-				if len(nodes) == 0 {
-					return nil, first
-				}
-
-				return nodes, nil
-			})
+			importFiles("Remote Desktop files", chooseFiles("Remote Desktop files", home, "*.rdp;*.RDP", "Remote Desktop files (.rdp)"), importer.RDPFile)
 		}),
 		item("SSH config...", func() {
 			if file := chooseFile("SSH client configuration", filepath.Join(home, ".ssh")); file != "" {
