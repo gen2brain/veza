@@ -349,7 +349,7 @@ func showSettings() {
 			frame("Session logs", "Folder", logs, "Time on every line", logTimes),
 		).SetAttributes("GAP=10")},
 		{"Remote desktop", "Defaults for RDP and VNC sessions.", iup.Vbox(
-			frame("Video", "Decode with the graphics card", hardwareVideo),
+			frame("Video", "Decode with the GPU", hardwareVideo),
 		).SetAttributes("GAP=10")},
 		{"KeePass", "A database to read passwords from.", iup.Vbox(
 			frame("Database", "File", browser(keepassFile, "KeePass database"), "Key file", browser(keepassKey, "Key file")),
@@ -357,15 +357,17 @@ func showSettings() {
 				"The master password is asked for once and the file is only read."),
 		).SetAttributes("GAP=8")},
 		{"Automation", "Rules and macros every connection gets.", iup.Vbox(
-			iup.Hbox(iup.Label("Common Expect rules"), iup.Fill(), templateButton(commonRules)).SetAttributes("ALIGNMENT=ACENTER"),
+			iup.Hbox(iup.Label("Common Expect rules"), helpButton(helpExpect), iup.Fill(), templateButton(commonRules)).SetAttributes("ALIGNMENT=ACENTER"),
 			commonRules,
 			hint("Used by a connection when neither it nor its groups set rules. One per line: pattern => text to type."),
-			iup.Label("Common macros"),
+			iup.Hbox(iup.Label("Common macros"), helpButton(helpMacros)).SetAttributes("ALIGNMENT=ACENTER"),
 			commonMacros,
 			hint("Offered in the menu of every session tab. One per line: name => text to type."),
-			frame("Lua scripts", "Folder", iup.Hbox(iup.Label(scriptsDir), openScripts).SetAttributes("NGAP=8, ALIGNMENT=ACENTER"), "May run commands and use files", unsafeScripts),
+			frame("Lua scripts", "Folder", iup.Hbox(iup.Label(scriptsDir), openScripts, helpButton(helpLua)).SetAttributes("NGAP=8, ALIGNMENT=ACENTER"),
+				"May run commands and use files", unsafeScripts),
 		).SetAttributes("GAP=8")},
 		{"Variables", "Values shared by every connection.", iup.Vbox(
+			iup.Hbox(iup.Label("Variables"), helpButton(helpVariables)).SetAttributes("ALIGNMENT=ACENTER"),
 			globals,
 			hint("One per line: name = value. Use it as <GV:name> in Expect rules and commands.\n"+
 				"The file is not encrypted: passwords belong in the keyring, as <PASS>."),

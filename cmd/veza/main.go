@@ -91,7 +91,7 @@ func main() {
 		return iup.CLOSE
 	}))
 
-	if settings.StartShell || len(start) == 0 {
+	if settings.StartShell {
 		openShell("Shell", "", nil)
 	}
 
@@ -118,6 +118,10 @@ func main() {
 		} else {
 			log.Printf("no connection named %q", name)
 		}
+	}
+
+	if len(sessions) == 0 {
+		openWelcome()
 	}
 
 	updateStatus()

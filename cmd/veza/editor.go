@@ -428,12 +428,13 @@ func editNode(n, parent *store.Node) bool {
 	}
 
 	pages = append(pages, page{"Automation", "Typed answers and local commands.", iup.Vbox(
-		iup.Hbox(iup.Label("Expect"), iup.Fill(), templateButton(rules)).SetAttributes("ALIGNMENT=ACENTER"),
+		iup.Hbox(iup.Label("Expect"), helpButton(helpExpect), iup.Fill(), templateButton(rules)).SetAttributes("ALIGNMENT=ACENTER"),
 		rules,
 		hint(rulesHint),
 		noExpect,
-		frame("Local commands", "Run before", before, "", keep, "Seconds", wait, "Run after", after),
-		frame("Script", "Run when connected", onConnect),
+		frame("Local commands", "Run before", iup.Hbox(before, helpButton(helpCommands)).SetAttributes("ALIGNMENT=ACENTER, GAP=4"),
+			"", keep, "Seconds", wait, "Run after", after),
+		frame("Script", "Run when connected", iup.Hbox(onConnect, helpButton(helpLua)).SetAttributes("ALIGNMENT=ACENTER, GAP=4")),
 	).SetAttributes("GAP=8")})
 
 	macrosHint := "One per line: name => text to type. They are in the menu of the session tab.\n" +
@@ -445,6 +446,7 @@ func editNode(n, parent *store.Node) bool {
 	}
 
 	pages = append(pages, page{"Macros", "Texts typed into the session on request.", iup.Vbox(
+		iup.Hbox(iup.Label("Macros"), helpButton(helpMacros)).SetAttributes("ALIGNMENT=ACENTER"),
 		macros,
 		hint(macrosHint),
 	).SetAttributes("GAP=8")})

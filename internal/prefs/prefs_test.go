@@ -16,7 +16,7 @@ func TestLoadSave(t *testing.T) {
 	}
 
 	p.Appearance = "dark"
-	p.StartShell = false
+	p.StartShell = true
 	p.Font = "Hack"
 	p.FontSize = 14
 	p.Keepalive = 0
@@ -39,11 +39,11 @@ func TestLoadSave(t *testing.T) {
 		t.Errorf("files left: %v", left)
 	}
 
-	os.WriteFile(path, []byte(`{"appearance": "pink", "cursor": "dot", "font_size": 500, "scrollback": -1, "keepalive": 99999, "start_shell": false, "bell": "gong", "quick_protocol": "ftp"}`), 0o600)
+	os.WriteFile(path, []byte(`{"appearance": "pink", "cursor": "dot", "font_size": 500, "scrollback": -1, "keepalive": 99999, "start_shell": true, "bell": "gong", "quick_protocol": "ftp"}`), 0o600)
 
 	fixed, err := Load(path)
 	want := Default()
-	want.StartShell = false
+	want.StartShell = true
 
 	if err != nil || !reflect.DeepEqual(fixed, want) {
 		t.Errorf("out of range values: %+v, %v", fixed, err)
@@ -52,7 +52,7 @@ func TestLoadSave(t *testing.T) {
 	os.WriteFile(path, []byte(`{"font_size": 13}`), 0o600)
 
 	partial, _ := Load(path)
-	if partial.FontSize != 13 || !partial.StartShell || partial.Scrollback != 10000 || !partial.RememberWindow || !partial.HardwareVideo ||
+	if partial.FontSize != 13 || partial.StartShell || !partial.CloseToTray || partial.Scrollback != 10000 || !partial.RememberWindow || !partial.HardwareVideo ||
 		partial.Bell != "off" || partial.QuickProtocol != "ssh" {
 		t.Errorf("a partial file loses the defaults: %+v", partial)
 	}

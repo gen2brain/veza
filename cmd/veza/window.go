@@ -44,7 +44,6 @@ func mainDialog() iup.Ihandle {
 	toolbar := iup.Hbox(
 		withIcon(button("New connection", func() { newNode(false) }), "add").SetAttribute("TIP", "Add a connection to the selected group"),
 		withIcon(button("New group", func() { newNode(true) }), "group").SetAttribute("TIP", "Add a group; its settings are inherited by everything inside it"),
-		withIcon(menuButton("Import", importMenu), "import").SetAttribute("TIP", "Bring in connections from Ásbrú, PAC Manager, PuTTY, Remmina or ~/.ssh/config"),
 		iup.Label("").SetAttribute("SEPARATOR", "VERTICAL"),
 		withIcon(button("Connect", func() { connect(selectedNode()) }), "connect").SetAttribute("TIP", "Open the selected connection in a new tab (a double click does the same)"),
 		withIcon(menuButton("Recent", recentMenu), "recent").SetAttribute("TIP", "Favourites and the connections opened last"),

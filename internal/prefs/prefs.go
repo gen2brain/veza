@@ -103,9 +103,9 @@ type Prefs struct {
 func Default() Prefs {
 	return Prefs{
 		Appearance:     "system",
-		StartShell:     true,
 		ConfirmClose:   true,
 		Tray:           true,
+		CloseToTray:    true,
 		Notify:         true,
 		TabTitle:       "<WINDOW>",
 		FontSize:       11,

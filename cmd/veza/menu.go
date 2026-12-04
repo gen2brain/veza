@@ -129,6 +129,7 @@ func mainMenu() iup.Ihandle {
 	)...)
 
 	help := iup.Menu(entries(
+		&command{title: "Welcome", run: openWelcome},
 		&command{title: "Keyboard shortcuts", key: "F1", mac: "Ctrl+?", run: showShortcuts},
 		&command{title: "About veza", run: showAbout},
 	)...)
