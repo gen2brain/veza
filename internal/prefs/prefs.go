@@ -57,6 +57,8 @@ type Prefs struct {
 	Bell string `json:"bell"`
 	// HardwareVideo decodes the video of remote desktops with the graphics hardware when it can.
 	HardwareVideo bool `json:"hardware_video"`
+	// GrabKeyboard sends system shortcuts such as Alt+Tab to a remote desktop that has the focus.
+	GrabKeyboard bool `json:"grab_keyboard"`
 	// LogTimes starts every line of a session log with the time.
 	LogTimes bool `json:"log_times"`
 
@@ -123,6 +125,7 @@ func Default() Prefs {
 		QuickProtocol:  "ssh",
 		Bell:           "off",
 		HardwareVideo:  true,
+		GrabKeyboard:   true,
 	}
 }
 

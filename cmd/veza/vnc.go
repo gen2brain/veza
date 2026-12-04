@@ -204,7 +204,7 @@ func openVNC(n *store.Node) {
 
 		return iup.IGNORE
 	}))
-	grabbing(canvas, func() {
+	grabbing(t.session, canvas, func() {
 		if text, ok := t.copyIn(); ok {
 			t.input(func(c *rfb.Conn) { c.SetClipboard(text) })
 		}

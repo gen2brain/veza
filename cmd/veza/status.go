@@ -63,6 +63,10 @@ func sessionStatus(s *session, now time.Time) string {
 		parts = append(parts, "cluster "+s.cluster)
 	}
 
+	if s.keyboard.Load() {
+		parts = append(parts, "keyboard grabbed")
+	}
+
 	if s.alertOutput.Load() {
 		parts = append(parts, "notify on output")
 	}

@@ -298,10 +298,11 @@ func TestSessionStatus(t *testing.T) {
 	s.since.Store(now.Add(-125 * time.Second).Unix())
 	s.cluster = "web"
 	s.alertSilence.Store(true)
+	s.keyboard.Store(true)
 	s.flags = func() []string { return []string{"logging"} }
 	s.summary = func() string { return "1024×768, H.264" }
 
-	if got := sessionStatus(s, now); got != "connected 2 min 5 s, 1024×768, H.264, 80×24, cluster web, notify on silence, logging" {
+	if got := sessionStatus(s, now); got != "connected 2 min 5 s, 1024×768, H.264, 80×24, cluster web, keyboard grabbed, notify on silence, logging" {
 		t.Errorf("connected: %q", got)
 	}
 

@@ -190,8 +190,15 @@ func leave() {
 	iup.SetFocus(iup.GetHandle("tree"))
 }
 
-func grabbing(canvas iup.Ihandle, got func()) {
+func grabbing(s *session, canvas iup.Ihandle, got func()) {
+	canvas.SetCallback("KEYBOARDGRAB_CB", iup.KeyboardGrabFunc(func(_ iup.Ihandle, granted int) int {
+		s.keyboard.Store(granted == 1)
+		showStatus()
+
+		return iup.DEFAULT
+	}))
 	canvas.SetCallback("GETFOCUS_CB", iup.GetFocusFunc(func(iup.Ihandle) int {
+		canvas.SetAttribute("KEYBOARDGRAB", yesNo(settings.GrabKeyboard))
 		grab(true)
 
 		if got != nil {

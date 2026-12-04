@@ -22,7 +22,7 @@ func TestLoadSave(t *testing.T) {
 	p.Keepalive = 0
 	p.LogDir = "/var/log/veza"
 	p.Variables = map[string]string{"domain": "lab.example"}
-	p.RestoreTabs, p.ConfirmTabClose, p.RememberWindow, p.HardwareVideo, p.LogTimes = true, true, false, false, true
+	p.RestoreTabs, p.ConfirmTabClose, p.RememberWindow, p.HardwareVideo, p.GrabKeyboard, p.LogTimes = true, true, false, false, false, true
 	p.Bell, p.QuickProtocol = "mark", "rdp"
 
 	if err := p.Save(path); err != nil {
@@ -52,7 +52,7 @@ func TestLoadSave(t *testing.T) {
 	os.WriteFile(path, []byte(`{"font_size": 13}`), 0o600)
 
 	partial, _ := Load(path)
-	if partial.FontSize != 13 || partial.StartShell || !partial.CloseToTray || partial.Scrollback != 10000 || !partial.RememberWindow || !partial.HardwareVideo ||
+	if partial.FontSize != 13 || partial.StartShell || !partial.CloseToTray || partial.Scrollback != 10000 || !partial.RememberWindow || !partial.HardwareVideo || !partial.GrabKeyboard ||
 		partial.Bell != "off" || partial.QuickProtocol != "ssh" {
 		t.Errorf("a partial file loses the defaults: %+v", partial)
 	}

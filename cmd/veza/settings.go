@@ -226,6 +226,8 @@ func showSettings() {
 	bell.SetAttribute("TIP", "The mark and the notification are only given for a tab that is not in view")
 	hardwareVideo := toggle(settings.HardwareVideo)
 	hardwareVideo.SetAttribute("TIP", "H.264 video of RDP sessions is decoded by the graphics card when the system offers it; turn it off if the picture is wrong")
+	grabKeyboard := toggle(settings.GrabKeyboard)
+	grabKeyboard.SetAttribute("TIP", "While a remote desktop has the focus, Alt+Tab, the Windows or Super key and similar shortcuts go to it instead of this computer; Ctrl+Alt+Home gives them back")
 	logTimes := toggle(settings.LogTimes)
 
 	font := iup.Text().SetAttributes("VISIBLECOLUMNS=16").SetAttribute("VALUE", settings.Font).SetAttribute("CUEBANNER", "Monospace")
@@ -354,6 +356,7 @@ func showSettings() {
 		).SetAttributes("GAP=10")},
 		{"Remote desktop", "Defaults for RDP and VNC sessions.", iup.Vbox(
 			frame("Video", "Decode with the GPU", hardwareVideo),
+			frame("Keyboard", "Send system shortcuts to the remote desktop", grabKeyboard),
 		).SetAttributes("GAP=10")},
 		{"KeePass", "A database to read passwords from.", iup.Vbox(
 			frame("Database", "File", browser(keepassFile, "KeePass database"), "Key file", browser(keepassKey, "Key file")),
@@ -417,6 +420,7 @@ func showSettings() {
 		next.QuickProtocol = picked(quickProtocol, prefs.QuickProtocols)
 		next.Bell = picked(bell, prefs.Bells)
 		next.HardwareVideo = isOn(hardwareVideo)
+		next.GrabKeyboard = isOn(grabKeyboard)
 		next.LogTimes = isOn(logTimes)
 		next.Font = strings.TrimSpace(iup.GetAttribute(font, "VALUE"))
 		next.FontSize, _ = strconv.Atoi(iup.GetAttribute(fontSize, "VALUE"))

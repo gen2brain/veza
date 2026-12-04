@@ -377,7 +377,7 @@ func openRDP(n *store.Node) {
 			}
 		})
 	})
-	grabbing(canvas, func() {
+	grabbing(t.session, canvas, func() {
 		t.offer()
 		t.syncLocks()
 	})
