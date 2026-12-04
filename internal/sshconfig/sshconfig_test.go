@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -180,5 +181,98 @@ func TestIncludeAndErrors(t *testing.T) {
 		if _, err := Parse(strings.NewReader(text), dir, "/h", "u"); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func TestOpenSSHRules(t *testing.T) {
+	parse := func(text string) *Config {
+		t.Helper()
+
+		c, err := Parse(strings.NewReader(text), "/nowhere", "/home/me", "me")
+		if err != nil {
+			t.Fatalf("%q: %v", text, err)
+		}
+
+		return c
+	}
+
+	for _, want := range []struct {
+		config, host, key, value string
+	}{
+		{"Host Web\n    Port 2201\nHost db\n    Port 2202\n", "Web", "port", "2201"},
+		{"Host Web\n    Port 2201\nHost db\n    Port 2202\n", "web", "port", ""},
+		{"Host Web\n    Port 2201\nHost db\n    Port 2202\n", "WEB", "port", ""},
+		{"Host Web\n    Port 2201\nHost db\n    Port 2202\n", "db", "port", "2202"},
+		{"Host Web\n    Port 2201\nHost db\n    Port 2202\n", "DB", "port", ""},
+		{"Host x\n    HostName Real.Example\nMatch host real.example\n    Port 2205\nMatch host Real.Example\n    User upper\n", "x", "port", "2205"},
+		{"Host x\n    HostName Real.Example\nMatch host real.example\n    Port 2205\nMatch host Real.Example\n    User upper\n", "x", "user", "upper"},
+		{"Match final\n    Port 2206\nHost *\n    Port 2207\n", "any", "port", "2207"},
+		{"Host first\n    Port 2208\nMatch final host first\n    User fin\n    Port 2209\n", "first", "port", "2208"},
+		{"Host first\n    Port 2208\nMatch final host first\n    User fin\n    Port 2209\n", "first", "user", "fin"},
+		{"Match canonical\n    Port 2210\n", "any", "port", ""},
+		{"Host !only-negated\n    Port 2204\n", "other", "port", ""},
+		{"Host a\r\n    Port=2301\r\n    User = \"spaced user\"\r\n", "a", "port", "2301"},
+		{"Host a\r\n    Port=2301\r\n    User = \"spaced user\"\r\n", "a", "user", "spaced user"},
+		{"Host b\n  Port 2302 # trailing comment\n  ProxyCommand nc %h %p\n  ProxyJump j2\n", "b", "port", "2302"},
+		{"Host b\n  Port 2302 # trailing comment\n  ProxyCommand nc %h %p\n  ProxyJump j2\n", "b", "proxycommand", "nc %h %p"},
+		{"Host b\n  Port 2302 # trailing comment\n  ProxyCommand nc %h %p\n  ProxyJump j2\n", "b", "proxyjump", ""},
+		{"Host c\n  ProxyJump j3\n  ProxyCommand nc %h %p\n", "c", "proxyjump", "j3"},
+		{"Host c\n  ProxyJump j3\n  ProxyCommand nc %h %p\n", "c", "proxycommand", ""},
+	} {
+		if got := parse(want.config).Lookup(want.host, "").Get(want.key); got != want.value {
+			t.Errorf("%q, host %s: %s is %q, OpenSSH 10.6 says %q", want.config, want.host, want.key, got, want.value)
+		}
+	}
+
+	if got := HostName(parse("Host x\n    HostName Real.Example\n").Lookup("x", "")); got != "real.example" {
+		t.Errorf("host names are lowercased: %q", got)
+	}
+
+	if got := HostName(parse("").Lookup("Web", "")); got != "web" {
+		t.Errorf("a host without HostName is lowercased: %q", got)
+	}
+
+	v := parse("Match version OpenSSH_*\n    User from-version\nHost *\n    Port 2211\n")
+	if o := v.Lookup("any", ""); o.Get("user") != "" || o.Get("port") != "2211" || !reflect.DeepEqual(v.Skipped, []string{"version"}) {
+		t.Errorf("Match version: %v, skipped %v", o.values, v.Skipped)
+	}
+
+	twice := parse("IdentityFile ~/a\nMatch final\n    IdentityFile ~/a\n    IdentityFile ~/b\n").Lookup("any", "")
+	if got := twice.All("identityfile"); !reflect.DeepEqual(got, []string{"~/a", "~/b"}) {
+		t.Errorf("identity files over the final pass: %v", got)
+	}
+}
+
+func TestExpandTokens(t *testing.T) {
+	t.Setenv("VEZA_KEYS", "/keys")
+
+	c, err := Parse(strings.NewReader("Host t\n    HostName H.Example\n    User u\n    Port 2300\n    ProxyJump j1\n    HostKeyAlias alias\n"), "/nowhere", "/home/me", "me")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	o := c.Lookup("t", "")
+	full, _ := os.Hostname()
+	short, _, _ := strings.Cut(full, ".")
+
+	want := strings.Join([]string{full, short, strconv.Itoa(os.Getuid()), "j1", "alias", "t", "h.example", "2300", "u", "me", "/home/me", "%"}, "_")
+	if got := c.Expand("%l_%L_%i_%j_%k_%n_%h_%p_%r_%u_%d_%%", o); got != want {
+		t.Errorf("tokens: %q, want %q", got, want)
+	}
+
+	if got := c.Expand("%C", o); len(got) != 40 || got == c.Expand("%C", c.Lookup("other", "")) {
+		t.Errorf("%%C: %q", got)
+	}
+
+	if got := c.Expand("${VEZA_KEYS}/id_%r", o); got != "/keys/id_u" {
+		t.Errorf("environment variable: %q", got)
+	}
+
+	if got := c.Expand("${VEZA_NOT_SET}/id", o); got != "" {
+		t.Errorf("unset variable: %q", got)
+	}
+
+	if got := c.Expand("~/x %z ${unclosed", o); got != "/home/me/x %z ${unclosed" {
+		t.Errorf("unknown token and unclosed variable: %q", got)
 	}
 }

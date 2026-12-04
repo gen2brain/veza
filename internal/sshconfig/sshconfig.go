@@ -3,6 +3,8 @@ package sshconfig
 
 import (
 	"bufio"
+	"crypto/sha1"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +12,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -39,8 +42,9 @@ type Config struct {
 	// Skipped lists the Match criteria this package cannot evaluate; their blocks never apply.
 	Skipped []string
 
-	home string
-	user string
+	home  string
+	user  string
+	final bool
 }
 
 // Options are the values that apply to one host.
@@ -148,7 +152,13 @@ func (c *Config) parse(r io.Reader, name, dir string, outer []condition, depth i
 			conds = append(append([]condition{}, outer...), list...)
 		case "include":
 			for _, pattern := range args {
-				pattern = c.tilde(pattern)
+				full, short := localHost()
+
+				pattern = c.expand(pattern, map[byte]string{'d': c.home, 'u': c.user, 'l': full, 'L': short, 'i': strconv.Itoa(os.Getuid())})
+				if pattern == "" {
+					continue
+				}
+
 				if !filepath.IsAbs(pattern) {
 					pattern = filepath.Join(dir, pattern)
 				}
@@ -187,9 +197,12 @@ func (c *Config) match(args []string) ([]condition, error) {
 		switch kind {
 		case "all":
 			out = append(out, condition{kind: "all", negate: negate})
-		case "canonical", "final":
+		case "canonical":
 			out = append(out, condition{kind: "never"})
 			c.skip(kind)
+		case "final":
+			out = append(out, condition{kind: "final", negate: negate})
+			c.final = true
 		case "host", "originalhost", "user", "localuser":
 			i++
 			if i >= len(args) {
@@ -197,7 +210,7 @@ func (c *Config) match(args []string) ([]condition, error) {
 			}
 
 			out = append(out, condition{kind: kind, patterns: strings.Split(args[i], ","), negate: negate})
-		case "exec", "localnetwork", "tagged", "command":
+		case "exec", "localnetwork", "tagged", "command", "version":
 			i++
 			out = append(out, condition{kind: "never"})
 			c.skip(kind)
@@ -340,6 +353,16 @@ type subject struct {
 	host     string
 	user     string
 	local    string
+	final    bool
+}
+
+func lower(patterns []string) []string {
+	out := make([]string, len(patterns))
+	for i, p := range patterns {
+		out[i] = strings.ToLower(p)
+	}
+
+	return out
 }
 
 func (cd condition) holds(s subject) bool {
@@ -350,9 +373,13 @@ func (cd condition) holds(s subject) bool {
 		ok = true
 	case "never":
 		return false
+	case "final":
+		ok = s.final
 	case "host":
-		ok = matchList(cd.patterns, s.host)
-	case "hostline", "originalhost":
+		ok = matchList(lower(cd.patterns), strings.ToLower(s.host))
+	case "originalhost":
+		ok = matchList(lower(cd.patterns), strings.ToLower(s.original))
+	case "hostline":
 		ok = matchList(cd.patterns, s.original)
 	case "user":
 		ok = matchList(cd.patterns, s.user)
@@ -372,18 +399,33 @@ func (c *Config) Lookup(host, userName string) Options {
 		s.user = c.user
 	}
 
+	c.pass(&out, &s, userName)
+
+	if c.final {
+		s.final = true
+		c.pass(&out, &s, userName)
+	}
+
+	return out
+}
+
+func (c *Config) pass(out *Options, s *subject, userName string) {
 	for _, o := range c.options {
 		applies := true
 
 		for _, cd := range o.conds {
-			applies = applies && cd.holds(s)
+			applies = applies && cd.holds(*s)
 		}
 
 		if !applies {
 			continue
 		}
 
-		if len(out.values[o.key]) > 0 && !repeated[o.key] {
+		if have := out.values[o.key]; len(have) > 0 && (!repeated[o.key] || slices.Contains(have, o.value)) {
+			continue
+		}
+
+		if (o.key == "proxyjump" && len(out.values["proxycommand"]) > 0) || (o.key == "proxycommand" && len(out.values["proxyjump"]) > 0) {
 			continue
 		}
 
@@ -391,15 +433,13 @@ func (c *Config) Lookup(host, userName string) Options {
 
 		switch o.key {
 		case "hostname":
-			s.host = HostName(out)
+			s.host = HostName(*out)
 		case "user":
 			if userName == "" {
 				s.user = out.values[o.key][0]
 			}
 		}
 	}
-
-	return out
 }
 
 // Hosts returns the host names that have their own Host line, without patterns, in file order.
@@ -419,15 +459,15 @@ func (c *Config) tilde(path string) string {
 func HostName(o Options) string {
 	name := o.Get("hostname")
 	if name == "" {
-		return o.Host
+		return strings.ToLower(o.Host)
 	}
 
 	name = strings.ReplaceAll(strings.ReplaceAll(name, "%%", "\x00"), "%h", o.Host)
 
-	return strings.ReplaceAll(name, "\x00", "%")
+	return strings.ToLower(strings.ReplaceAll(name, "\x00", "%"))
 }
 
-// Expand replaces the tokens %h %n %p %r %u %d and %% in a value, and a leading ~ by the home directory.
+// Expand replaces the tokens of ssh_config(5) and ${NAME} environment variables in a value, and a leading ~ by the home directory; it returns "" when a variable is not set.
 func (c *Config) Expand(value string, o Options) string {
 	host := HostName(o)
 
@@ -441,34 +481,61 @@ func (c *Config) Expand(value string, o Options) string {
 		remote = c.user
 	}
 
+	alias := o.Get("hostkeyalias")
+	if alias == "" {
+		alias = o.Host
+	}
+
+	full, short := localHost()
+	jump := o.Get("proxyjump")
+	hash := sha1.Sum([]byte(full + host + port + remote + jump))
+
+	return c.expand(value, map[byte]string{
+		'h': host, 'n': o.Host, 'p': port, 'r': remote, 'u': c.user, 'd': c.home, 'l': full, 'L': short,
+		'i': strconv.Itoa(os.Getuid()), 'j': jump, 'k': alias, 'C': hex.EncodeToString(hash[:]),
+	})
+}
+
+func localHost() (string, string) {
+	full, _ := os.Hostname()
+	short, _, _ := strings.Cut(full, ".")
+
+	return full, short
+}
+
+func (c *Config) expand(value string, tokens map[byte]string) string {
 	var b strings.Builder
 
 	for i := 0; i < len(value); i++ {
-		if value[i] != '%' || i+1 == len(value) {
-			b.WriteByte(value[i])
+		switch {
+		case value[i] == '%' && i+1 < len(value):
+			i++
 
-			continue
-		}
+			if value[i] == '%' {
+				b.WriteByte('%')
+			} else if v, ok := tokens[value[i]]; ok {
+				b.WriteString(v)
+			} else {
+				b.WriteByte('%')
+				b.WriteByte(value[i])
+			}
+		case value[i] == '$' && i+1 < len(value) && value[i+1] == '{':
+			end := strings.IndexByte(value[i:], '}')
+			if end < 0 {
+				b.WriteString(value[i:])
+				i = len(value)
 
-		i++
+				continue
+			}
 
-		switch value[i] {
-		case '%':
-			b.WriteByte('%')
-		case 'h':
-			b.WriteString(host)
-		case 'n':
-			b.WriteString(o.Host)
-		case 'p':
-			b.WriteString(port)
-		case 'r':
-			b.WriteString(remote)
-		case 'u':
-			b.WriteString(c.user)
-		case 'd':
-			b.WriteString(c.home)
+			v, ok := os.LookupEnv(value[i+2 : i+end])
+			if !ok {
+				return ""
+			}
+
+			b.WriteString(v)
+			i += end
 		default:
-			b.WriteByte('%')
 			b.WriteByte(value[i])
 		}
 	}
