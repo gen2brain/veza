@@ -1,9 +1,11 @@
 package importer
 
 import (
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/gen2brain/veza/internal/store"
 )
@@ -349,5 +351,53 @@ Host *
 
 	if _, err := SSHConfig(filepath.Join(dir, "none")); !os.IsNotExist(err) {
 		t.Errorf("missing file: %v", err)
+	}
+}
+
+func utf16File(t *testing.T, path, text string) {
+	t.Helper()
+
+	data := []byte{0xFF, 0xFE}
+	for _, u := range utf16.Encode([]rune(text)) {
+		data = binary.LittleEndian.AppendUint16(data, u)
+	}
+
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRDPFile(t *testing.T) {
+	dir := t.TempDir()
+
+	utf16File(t, filepath.Join(dir, "Office PC.rdp"), "screen mode id:i:2\r\nfull address:s:pc.example.com:3390\r\n"+
+		"username:s:CONTOSO\\anna\r\naudiomode:i:1\r\npassword 51:b:01000000D08C9DDF0115D1118C7A00C04FC297EB\r\nunknown line\r\n")
+	write(t, dir, "v6.rdp", "\xEF\xBB\xBFfull address:s:[fe80::1]:3391\nserver port:i:3392\nusername:s:root\ndomain:s:LAB\n")
+	write(t, dir, "plain.rdp", "Full Address:s:10.0.0.7:3389\nalternate full address:s:other\n")
+	write(t, dir, "fallback.rdp", "alternate full address:s:alt.example.com\n")
+	write(t, dir, "empty.rdp", "screen mode id:i:1\n")
+
+	for _, c := range []struct {
+		file, name, host, user, domain, sound string
+		port                                  int
+	}{
+		{"Office PC.rdp", "Office PC", "pc.example.com", "anna", "CONTOSO", store.Off, 3390},
+		{"v6.rdp", "v6", "fe80::1", "root", "LAB", "", 3392},
+		{"plain.rdp", "plain", "10.0.0.7", "", "", "", 0},
+		{"fallback.rdp", "fallback", "alt.example.com", "", "", "", 0},
+	} {
+		nodes, err := RDPFile(filepath.Join(dir, c.file))
+		if err != nil || len(nodes) != 1 {
+			t.Fatalf("%s: %v %v", c.file, nodes, err)
+		}
+
+		n := nodes[0]
+		if n.Name != c.name || n.Protocol != "rdp" || n.Host != c.host || n.Port != c.port || n.User != c.user || n.Domain != c.domain || n.Sound != c.sound {
+			t.Errorf("%s: %q %+v", c.file, n.Name, n.Settings)
+		}
+	}
+
+	if _, err := RDPFile(filepath.Join(dir, "empty.rdp")); err == nil {
+		t.Error("a file without an address was accepted")
 	}
 }

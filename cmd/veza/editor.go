@@ -682,6 +682,39 @@ func chooseFile(title, directory string) string {
 	return iup.GetAttribute(dlg, "VALUE")
 }
 
+func chooseFiles(title, directory, filter, info string) []string {
+	dlg := iup.FileDlg().SetAttributes("DIALOGTYPE=OPEN, SHOWHIDDEN=YES, NOCHANGEDIR=YES, MULTIPLEFILES=YES").SetAttribute("TITLE", title)
+	dlg.SetAttribute("FILTER", filter)
+	dlg.SetAttribute("FILTERINFO", info)
+
+	if stat, err := os.Stat(directory); err == nil && stat.IsDir() {
+		dlg.SetAttribute("DIRECTORY", directory)
+	}
+
+	iup.SetAttributeHandle(dlg, "PARENTDIALOG", iup.GetHandle("dlg"))
+	defer iup.Destroy(dlg)
+
+	iup.Popup(dlg, iup.CENTERPARENT, iup.CENTERPARENT)
+
+	if dlg.GetInt("STATUS") == -1 {
+		return nil
+	}
+
+	count := dlg.GetInt("MULTIVALUECOUNT")
+	if count < 2 {
+		return []string{iup.GetAttribute(dlg, "VALUE")}
+	}
+
+	dir := iup.GetAttribute(dlg, "MULTIVALUE0")
+	files := make([]string, 0, count-1)
+
+	for i := 1; i < count; i++ {
+		files = append(files, filepath.Join(dir, iup.GetAttributeId(dlg, "MULTIVALUE", i)))
+	}
+
+	return files
+}
+
 func keyringError(err error) string {
 	if errors.Is(err, secret.ErrUnsupported) {
 		return "This system has no keyring service, so the password was not saved. It will be asked for when connecting."

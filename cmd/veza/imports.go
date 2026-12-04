@@ -85,6 +85,33 @@ func importMenu() iup.Ihandle {
 		item("Remmina profiles", func() {
 			importInto("Remmina", remmina, func() ([]*store.Node, error) { return importer.Remmina(remmina) })
 		}),
+		item("Remote Desktop files...", func() {
+			files := chooseFiles("Remote Desktop files", home, "*.rdp;*.RDP", "Remote Desktop files (.rdp)")
+			if len(files) == 0 {
+				return
+			}
+
+			importInto("Remote Desktop files", files[0], func() ([]*store.Node, error) {
+				var nodes []*store.Node
+
+				var first error
+
+				for _, file := range files {
+					read, err := importer.RDPFile(file)
+					if err != nil && first == nil {
+						first = err
+					}
+
+					nodes = append(nodes, read...)
+				}
+
+				if len(nodes) == 0 {
+					return nil, first
+				}
+
+				return nodes, nil
+			})
+		}),
 		item("SSH config...", func() {
 			if file := chooseFile("SSH client configuration", filepath.Join(home, ".ssh")); file != "" {
 				importInto("SSH config", file, func() ([]*store.Node, error) { return importer.SSHConfig(file) })
