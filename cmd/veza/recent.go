@@ -62,11 +62,11 @@ func remember(n *store.Node) {
 	trayMenu()
 }
 
-func favourites() []*store.Node {
+func favorites() []*store.Node {
 	var out []*store.Node
 
 	connections.Root.Walk(func(n *store.Node) {
-		if n.Kind == store.Connection && n.Favourite {
+		if n.Kind == store.Connection && n.Favorite {
 			out = append(out, n)
 		}
 	})
@@ -92,7 +92,7 @@ func ago(t time.Time) string {
 func quickEntries(open func(n *store.Node)) []iup.Ihandle {
 	var entries []iup.Ihandle
 
-	for _, n := range favourites() {
+	for _, n := range favorites() {
 		entries = append(entries, item("★ "+n.Name, func() { open(n) }))
 	}
 
@@ -100,7 +100,7 @@ func quickEntries(open func(n *store.Node)) []iup.Ihandle {
 
 	for _, v := range recent {
 		n := connections.Find(v.ID)
-		if n == nil || n.Favourite {
+		if n == nil || n.Favorite {
 			continue
 		}
 

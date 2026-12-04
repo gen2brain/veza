@@ -111,8 +111,8 @@ type Node struct {
 	Forwards []Forward `json:"forwards,omitempty"`
 	// Expect answers prompts of the session, in order.
 	Expect []expect.Rule `json:"expect,omitempty"`
-	// Favourite puts the connection at the top of the lists of recent connections.
-	Favourite bool `json:"favourite,omitempty"`
+	// Favorite puts the connection at the top of the lists of recent connections.
+	Favorite bool `json:"favorite,omitempty"`
 	// Script names a Lua script of the scripts folder that runs when the session is connected.
 	Script string `json:"script,omitempty"`
 	// NoExpect stops the Expect rules of the groups and the common ones from applying here.

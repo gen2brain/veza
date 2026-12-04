@@ -61,7 +61,7 @@ func addChildren(tree iup.Ihandle, parent *store.Node, parentID int) {
 		} else {
 			iup.SetAttributeId(tree, "IMAGE", last, nodeIcon(n.Resolve().Protocol))
 
-			if n.Favourite {
+			if n.Favorite {
 				iup.SetAttributeId(tree, "TITLE", last, n.Name+"  ★")
 			}
 		}
@@ -75,18 +75,18 @@ func addChildren(tree iup.Ihandle, parent *store.Node, parentID int) {
 	}
 }
 
-func favouriteItem(n *store.Node) iup.Ihandle {
+func favoriteItem(n *store.Node) iup.Ihandle {
 	if n.Kind != store.Connection {
 		return iup.Separator()
 	}
 
-	title := "Add to favourites"
-	if n.Favourite {
-		title = "Remove from favourites"
+	title := "Add to favorites"
+	if n.Favorite {
+		title = "Remove from favorites"
 	}
 
 	return item(title, func() {
-		n.Favourite = !n.Favourite
+		n.Favorite = !n.Favorite
 		save()
 		fillTree()
 	})
@@ -318,7 +318,7 @@ func treeMenu(tree iup.Ihandle, id int) int {
 			}
 		}),
 		item("Rename", func() { tree.SetAttribute("RENAME", "YES") }),
-		favouriteItem(n),
+		favoriteItem(n),
 		item("Delete", func() { deleteNode(n) }),
 	)
 
@@ -382,7 +382,7 @@ func treeRenamed(_ iup.Ihandle, id int, title string) int {
 	save()
 	updateStatus()
 
-	if n.Favourite {
+	if n.Favorite {
 		onMain(fillTree)
 	}
 
