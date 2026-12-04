@@ -58,7 +58,7 @@ var rdpKeys = map[int]scancode{
 	iup.K_INS: {0x52, true}, iup.K_DEL: {0x53, true}, iup.K_HOME: {0x47, true}, iup.K_END: {0x4F, true},
 	iup.K_PGUP: {0x49, true}, iup.K_PGDN: {0x51, true}, iup.K_UP: {0x48, true}, iup.K_DOWN: {0x50, true},
 	iup.K_LEFT: {0x4B, true}, iup.K_RIGHT: {0x4D, true}, iup.K_Menu: {0x5D, true}, iup.K_Print: {0x37, true},
-	iup.K_F11: {0x57, false}, iup.K_F12: {0x58, false},
+	iup.K_F11: {0x57, false}, iup.K_F12: {0x58, false}, iup.K_LSUPER: {0x5B, true}, iup.K_RSUPER: {0x5C, true},
 
 	iup.K_KP_7: {0x47, false}, iup.K_KP_8: {0x48, false}, iup.K_KP_9: {0x49, false}, iup.K_KP_MINUS: {0x4A, false},
 	iup.K_KP_4: {0x4B, false}, iup.K_KP_5: {0x4C, false}, iup.K_KP_6: {0x4D, false}, iup.K_KP_PLUS: {0x4E, false},
@@ -95,13 +95,39 @@ func init() {
 	}
 }
 
+const (
+	pauseScan = 0xE046
+	keyPause  = 0xFF13
+)
+
 type keyEvent struct {
 	scancode
-	down bool
+	down  bool
+	pause bool
 }
 
-func rdpKeyEvents(key, press int, cmdIsCtrl bool) []keyEvent {
-	sc, ok := rdpKeys[iup.XKeyBase(key)]
+func physical(scan int) (scancode, bool) {
+	if scan <= 0 || scan&^0xE0FF != 0 || scan&0xFF00 != 0 && scan&0xFF00 != 0xE000 {
+		return scancode{}, false
+	}
+
+	return scancode{byte(scan), scan&0xE000 != 0}, true
+}
+
+func rdpKeyEvents(key, press int, cmdIsCtrl bool, scan int) []keyEvent {
+	if (scan == pauseScan || scan == 0 && iup.XKeyBase(key) == keyPause) && !iup.IsCtrlXKey(key) {
+		if press != 1 {
+			return nil
+		}
+
+		return []keyEvent{{pause: true}}
+	}
+
+	sc, ok := physical(scan)
+	if !ok {
+		sc, ok = rdpKeys[iup.XKeyBase(key)]
+	}
+
 	if !ok {
 		return nil
 	}
@@ -113,10 +139,10 @@ func rdpKeyEvents(key, press int, cmdIsCtrl bool) []keyEvent {
 
 		ctrl := rdpKeys[iup.K_LCTRL]
 
-		return []keyEvent{{ctrl, true}, {sc, true}, {sc, false}, {ctrl, false}}
+		return []keyEvent{{scancode: ctrl, down: true}, {scancode: sc, down: true}, {scancode: sc}, {scancode: ctrl}}
 	}
 
-	return []keyEvent{{sc, press == 1}}
+	return []keyEvent{{scancode: sc, down: press == 1}}
 }
 
 func nodePassword(n *store.Node, target string) (string, error) {
@@ -326,10 +352,16 @@ func openRDP(n *store.Node) {
 			return iup.IGNORE
 		}
 
-		if events := rdpKeyEvents(key, press, runtime.GOOS == "darwin"); len(events) > 0 {
+		scan, _ := strconv.Atoi(iup.GetGlobal("KEYSCANCODE"))
+
+		if events := rdpKeyEvents(key, press, runtime.GOOS == "darwin", scan); len(events) > 0 {
 			t.control(func(c *rdp.Client) {
 				for _, e := range events {
-					c.KeyScancode(e.code, e.down, e.extended)
+					if e.pause {
+						c.Pause()
+					} else {
+						c.KeyScancode(e.code, e.down, e.extended)
+					}
 				}
 			})
 		}
@@ -350,8 +382,26 @@ func openRDP(n *store.Node) {
 			}
 		})
 	})
-	grabbing(canvas, t.offer)
+	grabbing(canvas, func() {
+		t.offer()
+		t.syncLocks()
+	})
 	addSession(t.session)
+}
+
+func lockState() (caps, num, scroll, ok bool) {
+	state := iup.GetGlobal("LOCKKEYSTATE")
+	if runtime.GOOS == "darwin" || len(state) != 3 {
+		return false, false, false, false
+	}
+
+	return state[0] == 'C', state[1] == 'N', state[2] == 'S', true
+}
+
+func (t *rdpTab) syncLocks() {
+	if caps, num, scroll, ok := lockState(); ok {
+		t.control(func(c *rdp.Client) { c.SyncLocks(caps, num, scroll) })
+	}
 }
 
 func (t *rdpTab) control(f func(c *rdp.Client)) {
@@ -430,6 +480,7 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 	}
 
 	t.prove(true)
+	onMain(t.syncLocks)
 
 	t.typeText = func(text string) error {
 		return lines(text, c.KeyUnicode, func() error { return c.PressKey(rdpKeys[iup.K_CR].code, false) })

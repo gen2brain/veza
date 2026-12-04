@@ -222,17 +222,17 @@ func TestRDPKeyEvents(t *testing.T) {
 		mac        bool
 		want       []keyEvent
 	}{
-		{'a', 1, true, []keyEvent{{a, true}}},
-		{'a', 0, true, []keyEvent{{a, false}}},
-		{iup.XKeySys('A'), 1, true, []keyEvent{{ctrl, true}, {a, true}, {a, false}, {ctrl, false}}},
+		{'a', 1, true, []keyEvent{{scancode: a, down: true}}},
+		{'a', 0, true, []keyEvent{{scancode: a, down: false}}},
+		{iup.XKeySys('A'), 1, true, []keyEvent{{scancode: ctrl, down: true}, {scancode: a, down: true}, {scancode: a, down: false}, {scancode: ctrl, down: false}}},
 		{iup.XKeySys('A'), 0, true, nil},
-		{iup.XKeySys('A'), 1, false, []keyEvent{{a, true}}},
-		{iup.K_KP_1, 1, false, []keyEvent{{scancode{0x4F, false}, true}}},
-		{iup.K_KP_CR, 1, false, []keyEvent{{scancode{0x1C, true}, true}}},
-		{iup.K_KP_DIV, 0, false, []keyEvent{{scancode{0x35, true}, false}}},
+		{iup.XKeySys('A'), 1, false, []keyEvent{{scancode: a, down: true}}},
+		{iup.K_KP_1, 1, false, []keyEvent{{scancode: scancode{0x4F, false}, down: true}}},
+		{iup.K_KP_CR, 1, false, []keyEvent{{scancode: scancode{0x1C, true}, down: true}}},
+		{iup.K_KP_DIV, 0, false, []keyEvent{{scancode: scancode{0x35, true}, down: false}}},
 		{0x10FFFF, 1, true, nil},
 	} {
-		if got := rdpKeyEvents(c.key, c.press, c.mac); !slices.Equal(got, c.want) {
+		if got := rdpKeyEvents(c.key, c.press, c.mac, 0); !slices.Equal(got, c.want) {
 			t.Errorf("key %#x press %d mac %v: %v, want %v", c.key, c.press, c.mac, got, c.want)
 		}
 	}
@@ -502,5 +502,33 @@ func TestBellSamples(t *testing.T) {
 
 	if peak < 0.2 || peak > 0.25 || math.Abs(float64(s[0])) > 0.001 || math.Abs(float64(s[tone-1])) > 0.01 {
 		t.Errorf("peak %v, first %v, last %v", peak, s[0], s[tone-1])
+	}
+}
+
+func TestPhysicalKeys(t *testing.T) {
+	a := scancode{0x1E, false}
+
+	for _, c := range []struct {
+		key, press, scan int
+		mac              bool
+		want             []keyEvent
+	}{
+		{'q', 1, 0x1E, false, []keyEvent{{scancode: a, down: true}}},
+		{'a', 0, 0, false, []keyEvent{{scancode: a}}},
+		{iup.K_RCTRL, 1, 0xE01D, false, []keyEvent{{scancode: scancode{0x1D, true}, down: true}}},
+		{iup.K_LSUPER, 1, 0, false, []keyEvent{{scancode: scancode{0x5B, true}, down: true}}},
+		{iup.K_LSUPER, 1, 0xE05B, false, []keyEvent{{scancode: scancode{0x5B, true}, down: true}}},
+		{keyPause, 1, pauseScan, false, []keyEvent{{pause: true}}},
+		{keyPause, 0, pauseScan, false, nil},
+		{keyPause, 1, 0, false, []keyEvent{{pause: true}}},
+		{iup.XKeyCtrl(keyPause), 1, pauseScan, false, []keyEvent{{scancode: scancode{0x46, true}, down: true}}},
+		{iup.XKeySys('Q'), 1, 0x10, true, []keyEvent{{scancode: rdpKeys[iup.K_LCTRL], down: true}, {scancode: scancode{0x10, false}, down: true}, {scancode: scancode{0x10, false}}, {scancode: rdpKeys[iup.K_LCTRL]}}},
+		{'x', 1, 0x1234, false, []keyEvent{{scancode: scancode{0x2D, false}, down: true}}},
+		{'x', 1, 0x1E01D, false, []keyEvent{{scancode: scancode{0x2D, false}, down: true}}},
+		{0x10FFFF, 1, 0, false, nil},
+	} {
+		if got := rdpKeyEvents(c.key, c.press, c.mac, c.scan); !slices.Equal(got, c.want) {
+			t.Errorf("key %#x press %d scan %#x: %v, want %v", c.key, c.press, c.scan, got, c.want)
+		}
 	}
 }
