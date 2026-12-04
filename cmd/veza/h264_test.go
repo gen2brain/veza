@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -452,5 +453,54 @@ func TestChangedNode(t *testing.T) {
 
 	if len(group.Children) != 1 {
 		t.Errorf("the copy joined the tree: %d children", len(group.Children))
+	}
+}
+
+func TestQuickProtocols(t *testing.T) {
+	for _, c := range []struct {
+		text, protocol, want, host, user string
+		port                             int
+	}{
+		{"admin@box", "ssh", "ssh", "box", "admin", 0},
+		{"admin@box:2222", "rdp", "rdp", "box", "admin", 2222},
+		{"vnc://mac.lan", "ssh", "vnc", "mac.lan", "", 0},
+		{"RDP://me@win:3390", "ssh", "rdp", "win", "me", 3390},
+		{"telnet://[fe80::1]:23", "ssh", "telnet", "fe80::1", "", 23},
+	} {
+		n, err := quickNode(c.text, c.protocol)
+		if err != nil || n.Protocol != c.want || n.Host != c.host || n.User != c.user || n.Port != c.port {
+			t.Errorf("%q: %+v %v", c.text, n, err)
+		}
+	}
+
+	for _, bad := range []string{"ftp://box", "://box", "ssh://", "box:99999"} {
+		if _, err := quickNode(bad, "ssh"); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestBellSamples(t *testing.T) {
+	s := bellSamples()
+
+	if want := int((bellTone + bellSilence).Seconds() * bellRate); len(s) != want {
+		t.Fatalf("%d samples, want %d", len(s), want)
+	}
+
+	tone := int(bellTone.Seconds() * bellRate)
+	peak := float32(0)
+
+	for i, v := range s {
+		if v > peak {
+			peak = v
+		}
+
+		if i >= tone && v != 0 {
+			t.Fatalf("sound in the silence at %d", i)
+		}
+	}
+
+	if peak < 0.2 || peak > 0.25 || math.Abs(float64(s[0])) > 0.001 || math.Abs(float64(s[tone-1])) > 0.01 {
+		t.Errorf("peak %v, first %v, last %v", peak, s[0], s[tone-1])
 	}
 }

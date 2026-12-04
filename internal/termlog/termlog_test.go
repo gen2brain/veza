@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestWriter(t *testing.T) {
@@ -103,5 +104,25 @@ func TestCreateAndName(t *testing.T) {
 
 	if string(data) != "first\nsecond" || info.Mode().Perm() != 0o600 {
 		t.Errorf("file: %q, mode %v", data, info.Mode())
+	}
+}
+
+func TestClock(t *testing.T) {
+	out := &bytes.Buffer{}
+	w := New(out)
+
+	at := time.Date(2026, 12, 4, 5, 6, 7, 0, time.UTC)
+	w.Clock = func() time.Time {
+		at = at.Add(time.Second)
+
+		return at
+	}
+
+	w.Write([]byte("one\r\n\x1b[1mtwo\x1b[0m\r\nthree"))
+	w.Flush()
+
+	want := "2026-12-04 05:06:08 one\n2026-12-04 05:06:09 two\n2026-12-04 05:06:10 three"
+	if out.String() != want {
+		t.Errorf("%q, want %q", out.String(), want)
 	}
 }

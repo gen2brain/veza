@@ -56,7 +56,7 @@ func newAVC() (rdp.H264Decoder, error) {
 
 func newH264(counts *h264Counts) func() (rdp.H264Decoder, error) {
 	return func() (rdp.H264Decoder, error) {
-		if !hardwareH264() {
+		if !settings.HardwareVideo || !hardwareH264() {
 			return &avcDecoder{d: &avc.Decoder{Threads: 1}, counts: counts}, nil
 		}
 

@@ -20,6 +20,7 @@ func hideWindow() {
 }
 
 func quit() {
+	saveState()
 	closeSessions()
 	removeTray()
 	iup.ExitLoop()

@@ -158,13 +158,13 @@ func updateStatus() {
 
 func quickConnect() iup.Ihandle {
 	text := iup.Text().SetAttributes("VISIBLECOLUMNS=18").SetAttribute("CUEBANNER", "user@host:port").SetHandle("quick")
-	text.SetAttribute("TIP", "Quick connect over SSH: type user@host or user@host:port and press Enter")
+	text.SetAttribute("TIP", "Quick connect: type user@host or user@host:port and press Enter. It uses the protocol chosen in Preferences; rdp://, vnc://, telnet:// or ssh:// in front choose another.")
 	text.SetCallback("K_ANY", iup.KAnyFunc(func(_ iup.Ihandle, key int) int {
 		if key != iup.K_CR {
 			return iup.CONTINUE
 		}
 
-		n, err := quickNode(iup.GetAttribute(text, "VALUE"))
+		n, err := quickNode(iup.GetAttribute(text, "VALUE"), settings.QuickProtocol)
 		if err != nil {
 			say(err.Error())
 

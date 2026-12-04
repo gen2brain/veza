@@ -19,6 +19,12 @@ var Backspaces = []string{"del", "bs"}
 // Cursors a terminal can show.
 var Cursors = []string{"block", "bar", "underline"}
 
+var (
+	// Bells are the values of Bell; QuickProtocols those of QuickProtocol.
+	Bells          = []string{"off", "sound", "mark", "notify"}
+	QuickProtocols = []string{"ssh", "telnet", "rdp", "vnc"}
+)
+
 // Prefs are the preferences.
 type Prefs struct {
 	// Appearance is system, light or dark.
@@ -36,6 +42,20 @@ type Prefs struct {
 	TabTitle string `json:"tab_title"`
 	// Notify shows desktop notifications about sessions that are not in view.
 	Notify bool `json:"notify"`
+	// RestoreTabs opens the connections that were open when the application was last closed.
+	RestoreTabs bool `json:"restore_tabs"`
+	// ConfirmTabClose asks before closing a tab whose session is connected.
+	ConfirmTabClose bool `json:"confirm_tab_close"`
+	// RememberWindow keeps the size and place of the window and the width of the connection list between runs.
+	RememberWindow bool `json:"remember_window"`
+	// QuickProtocol is the protocol of a quick connect address that names none: ssh, telnet, rdp or vnc.
+	QuickProtocol string `json:"quick_protocol"`
+	// Bell is what a bell in a terminal does: off, sound, mark or notify.
+	Bell string `json:"bell"`
+	// HardwareVideo decodes the video of remote desktops with the graphics hardware when it can.
+	HardwareVideo bool `json:"hardware_video"`
+	// LogTimes starts every line of a session log with the time.
+	LogTimes bool `json:"log_times"`
 
 	// Font is the terminal font family; empty takes the monospaced font of the system.
 	Font string `json:"font"`
@@ -96,6 +116,10 @@ func Default() Prefs {
 		ScrollOnKey:    true,
 		Links:          true,
 		Keepalive:      30,
+		RememberWindow: true,
+		QuickProtocol:  "ssh",
+		Bell:           "off",
+		HardwareVideo:  true,
 	}
 }
 
@@ -139,6 +163,14 @@ func (p *Prefs) Normalize() {
 
 	if p.Keepalive < 0 || p.Keepalive > 3600 {
 		p.Keepalive = d.Keepalive
+	}
+
+	if !member(Bells, p.Bell) {
+		p.Bell = d.Bell
+	}
+
+	if !member(QuickProtocols, p.QuickProtocol) {
+		p.QuickProtocol = d.QuickProtocol
 	}
 }
 

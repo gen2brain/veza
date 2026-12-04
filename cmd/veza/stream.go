@@ -193,6 +193,7 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 
 		return iup.DEFAULT
 	}))
+	term.SetCallback("BELL_CB", bellCallback(t.session))
 	term.SetCallback("TERMSIZE_CB", iup.TerminalSizeFunc(func(_ iup.Ihandle, cols, rows int) int {
 		t.dims.Store(fmt.Sprintf("%d×%d", cols, rows))
 		t.send(func(s stream) { s.Resize(cols, rows) })
@@ -261,6 +262,10 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 		if err != nil {
 			t.print("\033[31mThe session log was not opened: " + err.Error() + "\033[0m\r\n")
 		} else {
+			if settings.LogTimes {
+				log.Clock = time.Now
+			}
+
 			t.mu.Lock()
 			t.log = log
 			t.mu.Unlock()

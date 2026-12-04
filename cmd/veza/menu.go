@@ -125,7 +125,7 @@ func mainMenu() iup.Ihandle {
 		}},
 		&command{title: "Details", key: "Ctrl+Shift+I", mac: "Ctrl+I", run: func() { showDetails(currentSession()) }, enabled: hasSession},
 		iup.Separator(),
-		&command{title: "Close", key: "Ctrl+Shift+W", mac: "Ctrl+W", run: func() { closeSession(currentSession()) }, enabled: hasSession},
+		&command{title: "Close", key: "Ctrl+Shift+W", mac: "Ctrl+W", run: func() { closeAsked(currentSession()) }, enabled: hasSession},
 	)...)
 
 	help := iup.Menu(entries(
@@ -227,8 +227,8 @@ func showTab(pos int) {
 	if pos >= 0 && pos < len(sessions) {
 		iup.GetHandle("tabs").SetAttribute("VALUEPOS", pos)
 		iup.SetFocus(sessions[pos].focus)
+		seen()
 		updateStatus()
-		refreshMenu()
 	}
 }
 

@@ -53,6 +53,7 @@ type session struct {
 	summary  func() string
 	flags    func() []string
 	scripted func(ctx context.Context) *script.Session
+	rang     atomic.Bool
 }
 
 type action struct {
@@ -182,6 +183,7 @@ func openShell(title, command string, n *store.Node) {
 
 		return iup.DEFAULT
 	}))
+	term.SetCallback("BELL_CB", bellCallback(s))
 	s.typeIn = func(data []byte) {
 		if len(data) > 0 {
 			term.SetAttribute("INPUTDATASIZE", len(data))
@@ -321,11 +323,17 @@ func short(title string) string {
 }
 
 func tabTitle(s *session) string {
+	title := short(s.title)
+
 	if s.cluster != "" {
-		return "[" + s.cluster + "] " + short(s.title)
+		title = "[" + s.cluster + "] " + title
 	}
 
-	return short(s.title)
+	if s.rang.Load() {
+		title = "🔔 " + title
+	}
+
+	return title
 }
 
 func (s *session) compose() {
@@ -371,8 +379,22 @@ func closeSessions() {
 	}
 }
 
+func mayClose(s *session) bool {
+	if !settings.ConfirmTabClose || s.since.Load() == 0 {
+		return true
+	}
+
+	return iup.Alarm(appName, fmt.Sprintf("Close %s? Its session is still connected.", short(s.title)), "Close", "Cancel", "") == 1
+}
+
+func closeAsked(s *session) {
+	if s != nil && mayClose(s) {
+		closeSession(s)
+	}
+}
+
 func tabClosed(_ iup.Ihandle, pos int) int {
-	if pos < 0 || pos >= len(sessions) {
+	if pos < 0 || pos >= len(sessions) || !mayClose(sessions[pos]) {
 		return iup.IGNORE
 	}
 
@@ -548,7 +570,7 @@ func sessionEntries(s *session) []iup.Ihandle {
 	}
 
 	entries = append(entries, item(withKey("Duplicate"), func() { duplicate(s) }), item(withKey("Details"), func() { showDetails(s) }),
-		item(withKey("Close"), func() { closeSession(s) }))
+		item(withKey("Close"), func() { closeAsked(s) }))
 
 	return entries
 }

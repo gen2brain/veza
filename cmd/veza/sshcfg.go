@@ -134,7 +134,7 @@ func finish(e endpoint, raw store.Settings) endpoint {
 }
 
 func hopNode(spec string) (*store.Node, error) {
-	n, err := quickNode(strings.TrimSpace(spec))
+	n, err := quickNode(strings.TrimSpace(spec), "ssh")
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the jump host %q", spec)
 	}

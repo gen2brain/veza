@@ -50,7 +50,12 @@ func watching(s *session) bool {
 
 func seen() {
 	if pos := iup.GetHandle("tabs").GetInt("VALUEPOS"); pos >= 0 && pos < len(sessions) {
-		sessions[pos].alerted.Store(false)
+		s := sessions[pos]
+		s.alerted.Store(false)
+
+		if s.rang.Swap(false) {
+			retitle(s)
+		}
 	}
 }
 
@@ -101,6 +106,7 @@ func reveal(s *session) {
 	if pos := position(s); pos >= 0 {
 		iup.GetHandle("tabs").SetAttribute("VALUEPOS", pos)
 		iup.SetFocus(s.focus)
+		seen()
 		updateStatus()
 	}
 }

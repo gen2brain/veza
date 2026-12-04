@@ -72,6 +72,8 @@ func main() {
 	initNotify()
 	trackFocus(dlg)
 	dlg.SetCallback("CLOSE_CB", iup.CloseFunc(func(iup.Ihandle) int {
+		saveState()
+
 		if inTray() {
 			hideWindow()
 
@@ -93,7 +95,8 @@ func main() {
 		openShell("Shell", "", nil)
 	}
 
-	iup.Show(dlg)
+	state := loadState()
+	showMain(dlg, state)
 
 	for _, s := range sessions {
 		fill(s.focus)
@@ -106,6 +109,8 @@ func main() {
 	if len(sessions) > 0 {
 		iup.SetFocus(sessions[len(sessions)-1].focus)
 	}
+
+	restoreTabs(state)
 
 	for _, name := range start {
 		if n := lookup(name); n != nil {

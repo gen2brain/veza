@@ -113,6 +113,21 @@ func dropdown(values []string, current string) iup.Ihandle {
 	return list
 }
 
+func labeled(labels, values []string, current string) iup.Ihandle {
+	list := iup.List().SetAttributes("DROPDOWN=YES, VISIBLEITEMS=6")
+	list.SetAttribute("VALUE", 1)
+
+	for i, label := range labels {
+		iup.SetAttributeId(list, "", i+1, label)
+
+		if values[i] == current {
+			list.SetAttribute("VALUE", i+1)
+		}
+	}
+
+	return list
+}
+
 func picked(list iup.Ihandle, values []string) string {
 	if v := list.GetInt("VALUE"); v >= 1 && v <= len(values) {
 		return values[v-1]
@@ -144,7 +159,7 @@ func frame(title string, pairs ...any) iup.Ihandle {
 }
 
 func pagedBody(pages []page, position *int) iup.Ihandle {
-	sidebar := iup.List().SetAttributes("SPACING=4, VISIBLECOLUMNS=10, EXPAND=VERTICAL").
+	sidebar := iup.List().SetAttributes("SPACING=4, VISIBLECOLUMNS=12, EXPAND=VERTICAL").
 		SetAttribute("VISIBLELINES", len(pages))
 	title := iup.Label("").SetAttributes("FONTSTYLE=Bold, FONTSIZE=16, EXPAND=HORIZONTAL")
 	summary := iup.Label("").SetAttributes(`FGCOLOR="128 128 128", EXPAND=HORIZONTAL`)
@@ -197,6 +212,18 @@ func showSettings() {
 	closeToTray := toggle(settings.CloseToTray)
 	notifySessions := toggle(settings.Notify)
 	notifySessions.SetAttribute("TIP", "A lost or ended connection, a finished transfer and the per-tab alerts are announced when the tab or the window is not in view")
+	restoreTabs := toggle(settings.RestoreTabs)
+	restoreTabs.SetAttribute("TIP", "The saved connections that were open when veza was closed are opened again at start")
+	confirmTab := toggle(settings.ConfirmTabClose)
+	rememberWindow := toggle(settings.RememberWindow)
+	rememberWindow.SetAttribute("TIP", "The size and place of the window and the width of the connection list are kept between runs")
+	quickProtocol := labeled([]string{"SSH", "Telnet", "RDP", "VNC"}, prefs.QuickProtocols, settings.QuickProtocol)
+	quickProtocol.SetAttribute("TIP", "What user@host in the quick connect field opens; rdp://, vnc://, telnet:// or ssh:// in front choose another")
+	bell := labeled([]string{"Nothing", "A short sound", "A mark on the tab", "A desktop notification"}, prefs.Bells, settings.Bell)
+	bell.SetAttribute("TIP", "The mark and the notification are only given for a tab that is not in view")
+	hardwareVideo := toggle(settings.HardwareVideo)
+	hardwareVideo.SetAttribute("TIP", "H.264 video of RDP sessions is decoded by the graphics card when the system offers it; turn it off if the picture is wrong")
+	logTimes := toggle(settings.LogTimes)
 
 	font := iup.Text().SetAttributes("VISIBLECOLUMNS=16").SetAttribute("VALUE", settings.Font).SetAttribute("CUEBANNER", "Monospace")
 	fontSize := number(settings.FontSize, 5, 72)
@@ -304,18 +331,25 @@ func showSettings() {
 
 	pages := []page{
 		{"General", "How the application starts and looks.", iup.Vbox(
-			frame("Window", "Appearance", appearance, "Local shell at start", startShell, "Tab title", tabTitle, "Ask before closing sessions", confirmClose),
+			frame("Window", "Appearance", appearance, "Remember the size and place", rememberWindow, "Tab title", tabTitle),
 			frame("Notification area", "Show an icon", trayIcon, "Keep running when the window is closed", closeToTray, "Desktop notifications", notifySessions),
 		).SetAttributes("GAP=10")},
+		{"Sessions", "Opening and closing tabs.", iup.Vbox(
+			frame("At start", "Local shell", startShell, "Reopen the tabs of the last run", restoreTabs),
+			frame("Closing", "Ask before closing sessions", confirmClose, "Ask before closing a connected tab", confirmTab),
+			frame("Quick connect", "Protocol", quickProtocol),
+		).SetAttributes("GAP=10")},
 		{"Terminal", "Font, history and cursor of every terminal.", iup.Vbox(
-			frame("Text", "Font", font, "Size", fontSize, "Colors", colors),
-			frame("Cursor", "Shape", cursor, "Blink", blink),
+			frame("Text", "Font", font, "Size", fontSize, "Colors", colors, "Cursor", cursor, "Cursor blinks", blink),
 			frame("History", "Lines kept", scrollback, "Jump to the end on new text", scrollOutput, "Jump to the end on a key", scrollKey),
-			frame("Keys and mouse", "Backspace sends", backspace, "Copy when selecting", autocopy, "Clickable links", links),
+			frame("Keys and mouse", "Backspace sends", backspace, "Copy when selecting", autocopy, "Clickable links", links, "When the bell rings", bell),
 		).SetAttributes("GAP=10")},
 		{"SSH", "Defaults for SSH sessions.", iup.Vbox(
 			frame("Connection", "Keepalive seconds", keepalive),
-			frame("Session logs", "Folder", logs),
+			frame("Session logs", "Folder", logs, "Time on every line", logTimes),
+		).SetAttributes("GAP=10")},
+		{"Remote desktop", "Defaults for RDP and VNC sessions.", iup.Vbox(
+			frame("Video", "Decode with the graphics card", hardwareVideo),
 		).SetAttributes("GAP=10")},
 		{"KeePass", "A database to read passwords from.", iup.Vbox(
 			frame("Database", "File", browser(keepassFile, "KeePass database"), "Key file", browser(keepassKey, "Key file")),
@@ -364,6 +398,13 @@ func showSettings() {
 		next.Tray = isOn(trayIcon)
 		next.CloseToTray = isOn(closeToTray)
 		next.Notify = isOn(notifySessions)
+		next.RestoreTabs = isOn(restoreTabs)
+		next.ConfirmTabClose = isOn(confirmTab)
+		next.RememberWindow = isOn(rememberWindow)
+		next.QuickProtocol = picked(quickProtocol, prefs.QuickProtocols)
+		next.Bell = picked(bell, prefs.Bells)
+		next.HardwareVideo = isOn(hardwareVideo)
+		next.LogTimes = isOn(logTimes)
 		next.Font = strings.TrimSpace(iup.GetAttribute(font, "VALUE"))
 		next.FontSize, _ = strconv.Atoi(iup.GetAttribute(fontSize, "VALUE"))
 		next.Scrollback, _ = strconv.Atoi(iup.GetAttribute(scrollback, "VALUE"))

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
 
 const (
@@ -21,6 +22,9 @@ const (
 
 // Writer removes escape sequences and control characters from what is written to it.
 type Writer struct {
+	// Clock, when set, starts every line with its time.
+	Clock func() time.Time
+
 	mu    sync.Mutex
 	out   *bufio.Writer
 	file  io.Closer
@@ -80,6 +84,10 @@ func (w *Writer) put(b byte) {
 }
 
 func (w *Writer) newline() {
+	if w.Clock != nil {
+		w.out.WriteString(w.Clock().Format("2006-01-02 15:04:05 "))
+	}
+
 	w.out.Write(w.line)
 	w.out.WriteByte('\n')
 	w.line = w.line[:0]
@@ -162,6 +170,10 @@ func (w *Writer) Flush() error {
 	defer w.mu.Unlock()
 
 	if len(w.line) > 0 {
+		if w.Clock != nil {
+			w.out.WriteString(w.Clock().Format("2006-01-02 15:04:05 "))
+		}
+
 		w.out.Write(w.line)
 		w.line = w.line[:0]
 		w.col = 0
