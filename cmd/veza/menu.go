@@ -341,12 +341,29 @@ const (
 	licenseURL = "https://www.gnu.org/licenses/gpl-3.0.txt"
 )
 
-func appVersion() string {
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
-		return info.Main.Version
+var appVersion string
+
+func init() {
+	if appVersion != "" {
+		return
 	}
 
-	return "development build"
+	appVersion = "devel"
+
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return
+	}
+
+	if v := info.Main.Version; v != "" && v != "(devel)" {
+		appVersion = v
+	}
+
+	for _, kv := range info.Settings {
+		if kv.Key == "vcs.revision" && kv.Value != "" {
+			appVersion = kv.Value[:min(len(kv.Value), 7)]
+		}
+	}
 }
 
 func showAbout() {
@@ -355,7 +372,7 @@ func showAbout() {
 	}
 
 	text := iup.Vbox(
-		iup.Label("veza "+appVersion()).SetAttributes("FONTSTYLE=Bold, FONTSIZE=14"),
+		iup.Label("veza "+appVersion).SetAttributes("FONTSTYLE=Bold, FONTSIZE=14"),
 		iup.Label("Connection manager for SSH, Telnet, serial lines, RDP and VNC."),
 		iup.Link(projectURL, projectURL),
 		iup.Label("Author: Milan Nikolić (gen2brain)"),

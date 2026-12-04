@@ -37,17 +37,18 @@ func main() {
 	var (
 		start                        names
 		installEntry, uninstallEntry bool
-		atLogin                      bool
+		atLogin, version             bool
 	)
 
 	flag.Var(&start, "connect", "Open the connection with this name or identifier at start, can be repeated.")
 	flag.BoolVar(&installEntry, "install", false, "Add veza to the desktop menu of this user and exit.")
 	flag.BoolVar(&uninstallEntry, "uninstall", false, "Remove veza from the desktop menu of this user and exit.")
 	flag.BoolVar(&atLogin, "autostart", false, "Started at login: stays in the tray when Preferences say so.")
+	flag.BoolVar(&version, "version", false, "Print the version and exit.")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: %s [<flags>]\n", appName)
 
-		for _, name := range []string{"connect", "install", "uninstall", "autostart"} {
+		for _, name := range []string{"connect", "install", "uninstall", "autostart", "version"} {
 			f := flag.Lookup(name)
 
 			arg := ""
@@ -61,6 +62,10 @@ func main() {
 	flag.Parse()
 
 	switch {
+	case version:
+		fmt.Println(appName, appVersion)
+
+		return
 	case installEntry, uninstallEntry:
 		action, done := install, "Added veza to the desktop menu."
 		if uninstallEntry {
