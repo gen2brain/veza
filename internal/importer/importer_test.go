@@ -752,3 +752,145 @@ func TestMobaXterm(t *testing.T) {
 		}
 	}
 }
+
+func TestMRemoteNGEdges(t *testing.T) {
+	dir := t.TempDir()
+	seal := func(password, plain string) string { return mrngSeal(t, password, 1000, plain) }
+	root := func(attrs, body string) string {
+		return `<?xml version="1.0" encoding="utf-8"?>` + "\n" + `<mrng:Connections xmlns:mrng="http://mremoteng.org" Name="Connections" ConfVersion="2.6" ` + attrs + `>` + body + `</mrng:Connections>`
+	}
+	body := `<Node Name="Box" Type="Connection" Hostname="box" Port="70000" Password="` + seal("mR3m", "pw") + `"/>`
+
+	write(t, dir, "nokdf.xml", root(`Protected="`+seal("mR3m", "ThisIsNotProtected")+`"`, body))
+	write(t, dir, "dpapi.xml", root(`KeyProtection="Dpapi" Protected="`+seal("mR3m", "ThisIsNotProtected")+`"`, body))
+	write(t, dir, "unmarked.xml", root(``, body))
+	write(t, dir, "latin.xml", root(`Protected="`+seal("g", "ThisIsProtected")+`"`, body))
+
+	for file, want := range map[string]int{"nokdf.xml": 1, "dpapi.xml": 0, "unmarked.xml": 0} {
+		kept := 0
+
+		nodes, err := MRemoteNG(filepath.Join(dir, file), "", func(id, pw string) {
+			if pw == "pw" {
+				kept++
+			}
+		})
+		if err != nil || len(nodes) != 1 || kept != want {
+			t.Errorf("%s: %v, %v, kept %d passwords, want %d", file, nodes, err, kept, want)
+
+			continue
+		}
+
+		if n := nodes[0]; n.Protocol != "rdp" || n.Port != 0 || n.Host != "box" {
+			t.Errorf("%s: %+v", file, n.Settings)
+		}
+	}
+
+	if _, err := MRemoteNG(filepath.Join(dir, "latin.xml"), "ŧ", nil); !errors.Is(err, ErrMasterPassword) {
+		t.Errorf("a password outside Latin-1 opened a file: %v", err)
+	}
+
+	if _, err := MRemoteNG(filepath.Join(dir, "latin.xml"), "g", nil); err != nil {
+		t.Errorf("the right master password: %v", err)
+	}
+
+	legacy := func(plain []byte) string {
+		key := md5.Sum([]byte("mR3m"))
+		block, _ := aes.NewCipher(key[:])
+		out := make([]byte, 16+len(plain))
+		cipher.NewCBCEncrypter(block, out[:16]).CryptBlocks(out[16:], plain)
+
+		return base64.StdEncoding.EncodeToString(out)
+	}
+
+	document := []byte(`<?xml version="1.0"?><c ConfVersion="2.5"></c>`)
+	zero := append(bytes.Clone(document), make([]byte, 16-len(document)%16)...)
+	odd := append(bytes.Clone(document), bytes.Repeat([]byte{7}, 16-len(document)%16)...)
+	odd[len(odd)-1] = 2
+
+	write(t, dir, "zero.xml", legacy(zero))
+	write(t, dir, "odd.xml", legacy(odd))
+	write(t, dir, "short.xml", base64.StdEncoding.EncodeToString(make([]byte, 40)))
+
+	for _, file := range []string{"zero.xml", "odd.xml"} {
+		if _, err := MRemoteNG(filepath.Join(dir, file), "", nil); !errors.Is(err, ErrMasterPassword) {
+			t.Errorf("%s: bad padding: %v", file, err)
+		}
+	}
+
+	if _, err := MRemoteNG(filepath.Join(dir, "short.xml"), "", nil); err == nil {
+		t.Error("a file cut inside a block was accepted")
+	}
+}
+
+func TestImportEdges(t *testing.T) {
+	dir := t.TempDir()
+
+	write(t, dir, "bom.ini", "\xEF\xBB\xBF[Bookmarks]\r\nSubRep=\r\nBox=#109#0%box.example%70000%%\r\n")
+
+	if nodes, err := MobaXterm(filepath.Join(dir, "bom.ini")); err != nil || len(nodes) != 1 || nodes[0].Host != "box.example" || nodes[0].Port != 0 {
+		t.Errorf("MobaXterm file with a byte order mark: %v, %v", nodes, err)
+	}
+
+	write(t, dir, "a.rdp", "full address:s:a.example\nserver port:i:70000\naudiomode:i:2\nusername:sx:bob\n")
+
+	if nodes, err := RDPFile(filepath.Join(dir, "a.rdp")); err != nil || nodes[0].Port != 0 || nodes[0].Sound != store.Off || nodes[0].User != "" {
+		t.Errorf("RDP file: %+v, %v", nodes[0].Settings, err)
+	}
+
+	write(t, dir, "display.rdg", `<?xml version="1.0"?><RDCMan><file><server><properties><displayName>Front</displayName><name>f.corp</name></properties>
+<logonCredentials inherit="None"><profileName scope="Local">Custom</profileName><userName>me</userName><domain>[display]</domain></logonCredentials></server></file></RDCMan>`)
+
+	if nodes, err := RDCMan(filepath.Join(dir, "display.rdg")); err != nil || len(nodes) != 1 || nodes[0].Domain != "Front" {
+		t.Errorf("[display] domain: %v, %v", nodes, err)
+	}
+
+	write(t, dir, "ssh_config", "Host far\n    Port 70000\n    ProxyCommand none\nHost near\n    ProxyJump NONE\nHost hop\n    ProxyJump me@gate:22\n")
+
+	nodes, err := SSHConfig(filepath.Join(dir, "ssh_config"))
+	if err != nil || len(nodes) != 4 {
+		t.Fatalf("ssh config: %v, %v", nodes, err)
+	}
+
+	if far, near := nodes[0], nodes[1]; far.Port != 0 || far.ProxyCommand != "" || far.Jump != "" || near.Jump != "" {
+		t.Errorf("far: %+v, near: %+v", far.Settings, near.Settings)
+	}
+
+	if gate := nodes[3]; gate.Host != "gate" || gate.User != "me" || gate.Port != 0 || nodes[2].Jump != gate.ID {
+		t.Errorf("gate: %+v", gate.Settings)
+	}
+
+	write(t, dir, "asbru.yml", `environments:
+  __PAC__ROOT__:
+    children:
+      g1: 1
+  g1:
+    _is_group: 1
+    name: Loop
+    children:
+      g1: 1
+      c1: 1
+  c1:
+    _is_group: 0
+    title: from title
+    method: SSH
+    ip: h
+    macros:
+      - txt: echo one two three four five six seven eight
+      - txt: echo one two three four five six seven eight nine
+      - txt: ls
+      - txt: ls
+        intro: 0
+`)
+
+	got, err := Asbru(filepath.Join(dir, "asbru.yml"))
+	if err != nil || len(got) != 1 || len(got[0].Children) != 1 {
+		t.Fatalf("Ásbrú with a loop: %v, %v", got, err)
+	}
+
+	c := got[0].Children[0]
+	want := []store.Macro{{Name: "echo one two three four five s", Text: "echo one two three four five six seven eight"}, {Name: "ls", Text: "ls"}}
+
+	if c.Name != "from title" || !reflect.DeepEqual(c.Macros, want) {
+		t.Errorf("Ásbrú connection %q: %+v", c.Name, c.Macros)
+	}
+}

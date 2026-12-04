@@ -3,6 +3,7 @@ package pins
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -33,6 +34,31 @@ func TestStore(t *testing.T) {
 
 	if got, ok := again.Get("win.lab:3389"); !ok || got != "aa11" {
 		t.Errorf("read back %q, %v", got, ok)
+	}
+
+	if err := again.Set("win.lab:3389", "cc33"); err != nil {
+		t.Fatal(err)
+	}
+
+	third, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if a, _ := third.Get("win.lab:3389"); a != "cc33" {
+		t.Errorf("a changed fingerprint: %q", a)
+	}
+
+	if b, ok := third.Get("other:3389"); !ok || b != "bb22" {
+		t.Errorf("the other host after a change: %q, %v", b, ok)
+	}
+
+	if dir, err := os.Stat(filepath.Dir(path)); err != nil || runtime.GOOS != "windows" && dir.Mode().Perm() != 0o700 {
+		t.Errorf("folder: %v, %v", dir.Mode(), err)
+	}
+
+	if info, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Errorf("file: %v, %v", info.Mode(), err)
 	}
 
 	left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "*"))

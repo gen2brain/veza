@@ -1,9 +1,16 @@
 package kdbx
 
 import (
+	"bytes"
 	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/tobischo/gokeepasslib/v3"
+	"github.com/tobischo/gokeepasslib/v3/wrappers"
 )
 
 func TestOpen(t *testing.T) {
@@ -76,5 +83,91 @@ func TestCredentials(t *testing.T) {
 
 	if _, err := Open("kdbx.go", "x", ""); err == nil || errors.Is(err, ErrCredentials) {
 		t.Errorf("not a database: %v", err)
+	}
+}
+
+func build(t *testing.T, path string, credentials *gokeepasslib.DBCredentials, bin bool) {
+	t.Helper()
+
+	entry := func(title, url string) gokeepasslib.Entry {
+		e := gokeepasslib.NewEntry()
+		e.Values = append(e.Values,
+			gokeepasslib.ValueData{Key: "Title", Value: gokeepasslib.V{Content: title}},
+			gokeepasslib.ValueData{Key: "URL", Value: gokeepasslib.V{Content: url}},
+			gokeepasslib.ValueData{Key: "Password", Value: gokeepasslib.V{Content: title + " pw", Protected: wrappers.NewBoolWrapper(true)}})
+
+		return e
+	}
+
+	trash := gokeepasslib.NewGroup()
+	trash.Name = "Recycle Bin"
+	trash.Entries = append(trash.Entries, entry("Trashed", ""))
+
+	top := gokeepasslib.NewGroup()
+	top.Name = "Main"
+	top.Entries = append(top.Entries, entry("Kept", "ssh://only-in-url"))
+	top.Groups = append(top.Groups, trash)
+
+	db := gokeepasslib.NewDatabase()
+	db.Credentials = credentials
+	db.Content.Meta.RecycleBinEnabled = wrappers.NewBoolWrapper(bin)
+	db.Content.Meta.RecycleBinUUID = trash.UUID
+	db.Content.Root.Groups = []gokeepasslib.Group{top}
+
+	if err := db.LockProtectedEntries(); err != nil {
+		t.Fatal(err)
+	}
+
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	if err := gokeepasslib.NewEncoder(f).Encode(db); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRecycleBinAndKeyFile(t *testing.T) {
+	dir := t.TempDir()
+
+	keyFile := filepath.Join(dir, "only.key")
+	if err := os.WriteFile(keyFile, bytes.Repeat([]byte("k"), 64), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	keyOnly, err := gokeepasslib.NewKeyCredentials(keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	build(t, filepath.Join(dir, "bin.kdbx"), keyOnly, true)
+	build(t, filepath.Join(dir, "nobin.kdbx"), gokeepasslib.NewPasswordCredentials("p"), false)
+
+	db, err := Open(filepath.Join(dir, "bin.kdbx"), "", keyFile)
+	if err != nil {
+		t.Fatalf("key file alone: %v", err)
+	}
+
+	if got := db.Entries(); len(got) != 1 || got[0].Title != "Kept" || got[0].Password != "Kept pw" || !reflect.DeepEqual(got[0].Path, []string{"Kept"}) {
+		t.Errorf("with the recycle bin: %+v", got)
+	}
+
+	if got := db.Find("ONLY-in-url"); len(got) != 1 {
+		t.Errorf("find by URL: %+v", got)
+	}
+
+	if _, err := Open(filepath.Join(dir, "bin.kdbx"), "", ""); !errors.Is(err, ErrCredentials) {
+		t.Errorf("without the key file: %v", err)
+	}
+
+	db, err = Open(filepath.Join(dir, "nobin.kdbx"), "p", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := db.Find("trashed"); len(got) != 1 || !reflect.DeepEqual(got[0].Path, []string{"Recycle Bin", "Trashed"}) {
+		t.Errorf("a recycle bin that is switched off: %+v", db.Entries())
 	}
 }

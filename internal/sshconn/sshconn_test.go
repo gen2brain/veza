@@ -1356,3 +1356,114 @@ func TestProxy(t *testing.T) {
 		t.Errorf("failing proxy command: %v", err)
 	}
 }
+
+func TestSocks(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		client []byte
+		reply  []byte
+		target string
+	}{
+		{"ipv4", []byte{5, 2, 2, 0, 5, 1, 0, 1, 10, 0, 0, 1, 0x1f, 0x90}, []byte{5, 0}, "10.0.0.1:8080"},
+		{"ipv6", append(append([]byte{5, 1, 0, 5, 1, 0, 4}, net.ParseIP("fe80::1")...), 0, 22), []byte{5, 0}, "[fe80::1]:22"},
+		{"domain", append(append([]byte{5, 1, 0, 5, 1, 0, 3, 11}, "intranet.la"...), 1, 0), []byte{5, 0}, "intranet.la:256"},
+		{"auth only", []byte{5, 1, 2}, []byte{5, 0xff}, ""},
+		{"bind", []byte{5, 1, 0, 5, 2, 0, 1}, []byte{5, 0, 5, 7, 0, 1, 0, 0, 0, 0, 0, 0}, ""},
+		{"version 4 request", []byte{5, 1, 0, 4, 1, 0, 1}, []byte{5, 0, 5, 7, 0, 1, 0, 0, 0, 0, 0, 0}, ""},
+		{"address type", []byte{5, 1, 0, 5, 1, 0, 9}, []byte{5, 0, 5, 8, 0, 1, 0, 0, 0, 0, 0, 0}, ""},
+		{"socks4", []byte{4, 1, 0, 80, 10, 0, 0, 1, 0}, nil, ""},
+		{"short", []byte{5, 1, 0, 5, 1, 0, 1, 10, 0}, []byte{5, 0}, ""},
+	} {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got := make(chan []byte, 1)
+
+		go func() {
+			client, err := net.Dial("tcp", l.Addr().String())
+			if err != nil {
+				got <- nil
+
+				return
+			}
+
+			defer client.Close()
+
+			client.SetDeadline(time.Now().Add(5 * time.Second))
+			client.Write(c.client)
+			client.(*net.TCPConn).CloseWrite()
+
+			reply, _ := io.ReadAll(client)
+			got <- reply
+		}()
+
+		server, err := l.Accept()
+		l.Close()
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		server.SetDeadline(time.Now().Add(5 * time.Second))
+
+		target, err := socks(server)
+		server.Close()
+
+		if target != c.target || (err == nil) != (c.target != "") {
+			t.Errorf("%s: %q, %v; want %q", c.name, target, err, c.target)
+		}
+
+		if reply := <-got; !bytes.Equal(reply, c.reply) {
+			t.Errorf("%s: replied %v, want %v", c.name, reply, c.reply)
+		}
+	}
+}
+
+func TestRemember(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ssh", "known_hosts")
+	h := &HostKeys{Path: path}
+
+	key := func() ssh.PublicKey {
+		public, _, _ := ed25519.GenerateKey(rand.Reader)
+		k, _ := ssh.NewPublicKey(public)
+
+		return k
+	}
+
+	first, second, third := key(), key(), key()
+
+	if err := h.remember("first.example:22", first); err != nil {
+		t.Fatal(err)
+	}
+
+	data, _ := os.ReadFile(path)
+	os.WriteFile(path, bytes.TrimSuffix(data, []byte("\n")), 0o600)
+
+	if err := h.remember("second.example:2222", second); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := h.remember("[::1]:22", third); err != nil {
+		t.Fatal(err)
+	}
+
+	data, _ = os.ReadFile(path)
+	if lines := strings.Split(string(data), "\n"); len(lines) != 4 || lines[3] != "" || !strings.HasPrefix(lines[1], "[second.example]:2222 ") || !strings.HasPrefix(lines[2], "::1 ") {
+		t.Errorf("known_hosts: %q", data)
+	}
+
+	check, err := knownhosts.New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	addr := &net.TCPAddr{IP: net.IPv4(10, 0, 0, 1), Port: 22}
+
+	for host, k := range map[string]ssh.PublicKey{"first.example:22": first, "second.example:2222": second, "[::1]:22": third} {
+		if err := check(host, addr, k); err != nil {
+			t.Errorf("%s: %v", host, err)
+		}
+	}
+}

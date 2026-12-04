@@ -146,3 +146,101 @@ func TestBinaryAndRefusals(t *testing.T) {
 	server.Write([]byte{iac, sb, optTermType, subSend, iac, se})
 	expect(t, server, append(append([]byte{iac, sb, optTermType, subIs}, "xterm"...), iac, se)...)
 }
+
+func TestOptionsAndSubnegotiation(t *testing.T) {
+	c, server := pair(t, Options{Term: "x\xffy", Cols: 70000, Rows: 1, User: "a\xffb"})
+
+	go io.Copy(io.Discard, c)
+
+	server.Write([]byte{iac, dont, optNAWS, iac, wont, optEcho, iac, dont, 5, iac, wont, 5})
+	server.Write([]byte{iac, will, optEcho, iac, will, optEcho})
+	expect(t, server, iac, do, optEcho)
+
+	server.Write([]byte{iac, will, optSGA})
+	expect(t, server, iac, do, optSGA)
+
+	server.Write([]byte{iac, sb, optTermType, subIs, 'v', 't', iac, se, iac, sb, optTermType, iac, se})
+	server.Write([]byte{iac, sb, iac, iac, optTermType, subSend, iac, se})
+	server.Write([]byte{iac, will, optBinary})
+	expect(t, server, iac, do, optBinary)
+
+	server.Write([]byte{iac, sb, optTermType, subSend, iac, se})
+	expect(t, server, iac, sb, optTermType, subIs, 'x', iac, iac, 'y', iac, se)
+
+	server.Write([]byte{iac, do, optEnviron})
+	expect(t, server, iac, will, optEnviron)
+	server.Write([]byte{iac, sb, optEnviron, subSend, iac, se})
+	expect(t, server, append(append([]byte{iac, sb, optEnviron, subIs, envVar}, "USER\x01a\xff\xffb"...), iac, se)...)
+
+	server.Write([]byte{iac, do, optNAWS})
+	expect(t, server, iac, will, optNAWS, iac, sb, optNAWS, iac, iac, iac, iac, 0, 1, iac, se)
+
+	go c.Resize(0, 24)
+	server.Write([]byte{iac, will, optSGA, iac, will, 7})
+	expect(t, server, iac, dont, 7)
+}
+
+func TestReadEdges(t *testing.T) {
+	c, server := pair(t, Options{})
+
+	go server.Write([]byte{'\r', iac, iac, 0, 'x'})
+
+	got := make([]byte, 0, 8)
+	for len(got) < 4 {
+		buf := make([]byte, 8)
+
+		n, err := c.Read(buf)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got = append(got, buf[:n]...)
+	}
+
+	if !bytes.Equal(got, []byte{'\r', iac, 0, 'x'}) {
+		t.Errorf("NUL after an escaped IAC: %v", got)
+	}
+
+	read := make(chan string, 1)
+
+	go func() {
+		buf := make([]byte, 8)
+		n, _ := c.Read(buf)
+		read <- string(buf[:n])
+	}()
+
+	server.Write([]byte("y"))
+
+	select {
+	case s := <-read:
+		if s != "y" {
+			t.Errorf("single byte: %q", s)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Read waits for more after the buffered data")
+	}
+
+	go func() {
+		server.Write([]byte{'a', 'b', iac, do})
+		server.Close()
+	}()
+
+	buf := make([]byte, 8)
+	if n, err := c.Read(buf); err != nil || string(buf[:n]) != "ab" {
+		t.Errorf("data before a cut command: %q, %v", buf[:n], err)
+	}
+
+	if _, err := c.Read(buf); err == nil || c.Dropped() {
+		t.Errorf("after the server closed: %v, dropped %v", err, c.Dropped())
+	}
+}
+
+func TestDropped(t *testing.T) {
+	c, _ := pair(t, Options{})
+
+	c.conn.SetReadDeadline(time.Now().Add(10 * time.Millisecond))
+
+	if _, err := c.Read(make([]byte, 8)); err == nil || !c.Dropped() {
+		t.Errorf("a failed read: %v, dropped %v", err, c.Dropped())
+	}
+}

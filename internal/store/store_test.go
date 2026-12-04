@@ -262,6 +262,24 @@ func TestForwards(t *testing.T) {
 		}
 	}
 
+	for f, want := range map[Forward]string{
+		{Local, "127.0.0.1:8080", "intranet:80"}:  "L 8080:intranet:80",
+		{Local, "localhost:8080", "intranet:80"}:  "L localhost:8080:intranet:80",
+		{Remote, "0.0.0.0:2222", "localhost:22"}:  "R 0.0.0.0:2222:localhost:22",
+		{Dynamic, "127.0.0.1:1080", ""}:           "D 1080",
+		{Local, "127.0.0.1:1", "[fe80::1]:65535"}: "L 1:[fe80::1]:65535",
+	} {
+		if got := f.String(); got != want {
+			t.Errorf("%+v written as %q, want %q", f, got, want)
+		}
+	}
+
+	for _, text := range []string{"L 8080:host:65536", "L 65536:host:80", "L [::1]x:80:h:1", "-D [::1]1080"} {
+		if got, err := ParseForward(text); err == nil {
+			t.Errorf("%q accepted as %+v", text, got)
+		}
+	}
+
 	list, err := ParseForwards("L 8080:a:80\n\n  D 1080  \n")
 	if err != nil || len(list) != 2 || list[1].Kind != Dynamic {
 		t.Errorf("list: %+v, %v", list, err)
@@ -319,10 +337,10 @@ func TestVolatile(t *testing.T) {
 }
 
 func TestExpectText(t *testing.T) {
-	text := "(?i)login:\\s*$ => admin\nassword: => <PASS>\n\n[>#] $ => q\\c\nMore => "
+	text := "(?i)login:\\s*$ => admin\r\nassword: => <PASS>\n\n[>#] $ => q\\c\nMore => "
 
 	rules, err := ParseExpect(text)
-	if err != nil || len(rules) != 4 || rules[0].Pattern != `(?i)login:\s*$` || rules[1].Send != "<PASS>" ||
+	if err != nil || len(rules) != 4 || rules[0].Pattern != `(?i)login:\s*$` || rules[0].Send != "admin" || rules[1].Send != "<PASS>" ||
 		!rules[2].NoEnter || rules[2].Send != "q" || rules[3].Send != "" || rules[3].NoEnter {
 		t.Fatalf("rules: %+v, %v", rules, err)
 	}
@@ -391,8 +409,8 @@ func TestAutomation(t *testing.T) {
 }
 
 func TestMacros(t *testing.T) {
-	macros, err := ParseMacros("uptime => uptime\n\nsudo => sudo -i\npage => q\\c")
-	if err != nil || len(macros) != 3 || macros[1].Text != "sudo -i" || !macros[2].NoEnter || macros[2].Text != "q" {
+	macros, err := ParseMacros("uptime => uptime\r\n\nsudo => sudo -i\npage => q\\c\nindent =>   ls")
+	if err != nil || len(macros) != 4 || macros[0].Text != "uptime" || macros[3].Text != "  ls" || macros[1].Text != "sudo -i" || !macros[2].NoEnter || macros[2].Text != "q" {
 		t.Fatalf("macros: %+v, %v", macros, err)
 	}
 
@@ -436,5 +454,117 @@ func TestMacros(t *testing.T) {
 
 	if got := leaf.Resolve(); got.Scheme != "Tango" || got.Font != "Hack" || got.FontSize != 9 {
 		t.Errorf("terminal of the connection: %+v", got)
+	}
+}
+
+func TestInheritAll(t *testing.T) {
+	s := New(filepath.Join(t.TempDir(), "c.json"))
+	outer := &Node{Kind: Group, Name: "outer", Settings: Settings{
+		Protocol: "serial", Port: 7000, User: "u", Key: "/k", Agent: Off, ForwardX11: On, ForwardAgent: On, Password: KeePass,
+		Entry: "e1", Jump: None, ProxyCommand: "nc %h %p", Legacy: On, Reconnect: On, Log: On, Cluster: "c", Domain: "D",
+		ViewOnly: On, Baud: 9600, Framing: "7E1", Scheme: "s", Font: "f", FontSize: 9, Backspace: "bs", TabTitle: "t", Sound: Off,
+	}}
+	inner := &Node{Kind: Group, Name: "inner"}
+	leaf := &Node{Kind: Connection, Name: "leaf", Settings: Settings{Host: "h", Device: "/dev/ttyS0"}}
+
+	for _, step := range []struct{ parent, n *Node }{{s.Root, outer}, {outer, inner}, {inner, leaf}} {
+		if err := s.Add(step.parent, step.n); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	want := outer.Settings
+	want.Host, want.Device = "h", "/dev/ttyS0"
+
+	if got := leaf.Inherit(); got != want {
+		t.Errorf("inherited:\n%+v\nwant\n%+v", got, want)
+	}
+
+	want.Jump = ""
+	if got := leaf.Resolve(); got != want {
+		t.Errorf("resolved:\n%+v\nwant\n%+v", got, want)
+	}
+
+	leaf.Password = Ask
+
+	if got := leaf.Inherit(); got.Password != Ask || got.Entry != "" {
+		t.Errorf("the entry came with a password the connection does not use: %q %q", got.Password, got.Entry)
+	}
+
+	if leaf.PasswordOwner() != nil {
+		t.Error("an asked password has an owner")
+	}
+
+	leaf.Password = ""
+	s.Root.Password = Keyring
+
+	if leaf.PasswordOwner() != nil {
+		t.Error("a KeePass password has an owner in the keyring")
+	}
+}
+
+func TestInsertAndOrder(t *testing.T) {
+	s, n := sample(t)
+
+	first := &Node{Kind: Connection, Name: "first"}
+	if err := s.Insert(n["lab"], -5, first); err != nil || n["lab"].Children[0] != first {
+		t.Errorf("negative position: %v, %+v", err, n["lab"].Children)
+	}
+
+	if err := s.Insert(n["lab"], 0, &Node{ID: first.ID, Kind: Connection}); err == nil || len(n["lab"].Children) != 3 {
+		t.Errorf("an identifier used twice: %v", err)
+	}
+
+	if err := s.Move(n["old"], n["lab"], 3); err != nil || n["lab"].Children[2] != n["old"] {
+		t.Errorf("move forward to the end: %v, %+v", err, n["lab"].Children)
+	}
+
+	if err := s.Move(first, n["lab"], 1); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := n["lab"].Children; len(got) != 3 || got[0] != first || got[1] != n["web"] || got[2] != n["old"] {
+		t.Errorf("move to the position after itself is no move: %+v", got)
+	}
+
+	if err := s.Move(first, n["lab"], 2); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := n["lab"].Children; got[0] != n["web"] || got[1] != first || got[2] != n["old"] {
+		t.Errorf("move one forward: %+v", got)
+	}
+
+	if err := s.Remove(s.Root); !errors.Is(err, ErrNotFound) {
+		t.Errorf("removing the root: %v", err)
+	}
+
+	gone := n["switch"]
+	s.Remove(gone)
+
+	if err := s.Move(gone, s.Root, 0); !errors.Is(err, ErrNotFound) {
+		t.Errorf("moving a removed node: %v", err)
+	}
+
+	stray := &Node{ID: "stray", Kind: Connection, parent: n["lab"]}
+	if err := s.Remove(stray); !errors.Is(err, ErrNotFound) {
+		t.Errorf("removing a node of no store: %v", err)
+	}
+
+	if err := s.Move(stray, s.Root, 0); !errors.Is(err, ErrNotFound) {
+		t.Errorf("moving a node of no store: %v", err)
+	}
+
+	path := filepath.Join(t.TempDir(), "c.json")
+	os.WriteFile(path, []byte(`{"version": 2, "nodes": []}`), 0o600)
+
+	if _, err := Open(path); err == nil {
+		t.Error("a file of the next version was accepted")
+	}
+
+	os.WriteFile(path, []byte(`{"version": 1, "nodes": []}`), 0o600)
+
+	if _, err := Open(path); err != nil {
+		t.Errorf("this version: %v", err)
 	}
 }

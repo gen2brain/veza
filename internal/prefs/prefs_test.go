@@ -63,3 +63,56 @@ func TestLoadSave(t *testing.T) {
 		t.Errorf("broken file: %+v, %v", broken, err)
 	}
 }
+
+func TestNormalize(t *testing.T) {
+	d := Default()
+
+	for _, c := range []struct {
+		change func(*Prefs)
+		check  func(Prefs) bool
+	}{
+		{func(p *Prefs) { p.FontSize = 5 }, func(p Prefs) bool { return p.FontSize == 5 }},
+		{func(p *Prefs) { p.FontSize = 4 }, func(p Prefs) bool { return p.FontSize == d.FontSize }},
+		{func(p *Prefs) { p.FontSize = 72 }, func(p Prefs) bool { return p.FontSize == 72 }},
+		{func(p *Prefs) { p.FontSize = 73 }, func(p Prefs) bool { return p.FontSize == d.FontSize }},
+		{func(p *Prefs) { p.Scrollback = 0 }, func(p Prefs) bool { return p.Scrollback == 0 }},
+		{func(p *Prefs) { p.Scrollback = 1000000 }, func(p Prefs) bool { return p.Scrollback == 1000000 }},
+		{func(p *Prefs) { p.Scrollback = 1000001 }, func(p Prefs) bool { return p.Scrollback == d.Scrollback }},
+		{func(p *Prefs) { p.Keepalive = 3600 }, func(p Prefs) bool { return p.Keepalive == 3600 }},
+		{func(p *Prefs) { p.Keepalive = 3601 }, func(p Prefs) bool { return p.Keepalive == d.Keepalive }},
+		{func(p *Prefs) { p.Keepalive = -1 }, func(p Prefs) bool { return p.Keepalive == d.Keepalive }},
+		{func(p *Prefs) { p.TabTitle = " \t" }, func(p Prefs) bool { return p.TabTitle == d.TabTitle }},
+		{func(p *Prefs) { p.TabTitle = "<NAME>" }, func(p Prefs) bool { return p.TabTitle == "<NAME>" }},
+		{func(p *Prefs) { p.Backspace = "nonsense" }, func(p Prefs) bool { return p.Backspace == d.Backspace }},
+		{func(p *Prefs) { p.Cursor = "nonsense" }, func(p Prefs) bool { return p.Cursor == d.Cursor }},
+	} {
+		p := Default()
+		c.change(&p)
+		p.Normalize()
+
+		if !c.check(p) {
+			t.Errorf("normalized to %+v", p)
+		}
+	}
+
+	for _, c := range []struct {
+		list  []string
+		field func(*Prefs) *string
+	}{
+		{Appearances, func(p *Prefs) *string { return &p.Appearance }},
+		{Cursors, func(p *Prefs) *string { return &p.Cursor }},
+		{Backspaces, func(p *Prefs) *string { return &p.Backspace }},
+		{Bells, func(p *Prefs) *string { return &p.Bell }},
+		{QuickProtocols, func(p *Prefs) *string { return &p.QuickProtocol }},
+	} {
+		for _, v := range c.list {
+			p := Default()
+			*c.field(&p) = v
+			p.Normalize()
+
+			if *c.field(&p) != v {
+				t.Errorf("%q was replaced", v)
+			}
+		}
+	}
+}

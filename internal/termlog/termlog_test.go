@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -24,6 +25,7 @@ func TestWriter(t *testing.T) {
 		"private":     {"\x1b[?2004hprompt\x1b[?2004l\r\n", "prompt\n"},
 		"dcs":         {"\x1bP1$r0m\x1b\\after\r\n", "after\n"},
 		"lone escape": {"a\x1b7b\x1b8c\r\n", "abc\n"},
+		"start bs":    {"\b\bx\r\n", "x\n"},
 	} {
 		whole := &bytes.Buffer{}
 		w := New(whole)
@@ -56,6 +58,8 @@ func TestCreateAndName(t *testing.T) {
 		"  ":           "session-20261203-120000.log",
 		"..":           "session-20261203-120000.log",
 		"Šabac \"db\"": "Šabac _db_-20261203-120000.log",
+		"a\tb\x01c":    "a_b_c-20261203-120000.log",
+		"x<y>|z":       "x_y__z-20261203-120000.log",
 	} {
 		if got := Name(title, "20261203-120000"); got != want {
 			t.Errorf("%q: %q", title, got)
@@ -97,7 +101,18 @@ func TestCreateAndName(t *testing.T) {
 	}
 
 	again.Write([]byte("second"))
-	again.Close()
+
+	if err := again.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := again.Close(); err == nil {
+		t.Error("closing twice gave no error")
+	}
+
+	if dir, err := os.Stat(filepath.Dir(path)); err != nil || runtime.GOOS != "windows" && dir.Mode().Perm() != 0o700 {
+		t.Errorf("folder: %v, %v", dir.Mode(), err)
+	}
 
 	data, _ := os.ReadFile(path)
 	info, _ := os.Stat(path)

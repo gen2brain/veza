@@ -1,6 +1,7 @@
 package expect
 
 import (
+	"bytes"
 	"reflect"
 	"testing"
 	"time"
@@ -76,5 +77,102 @@ func TestTimeout(t *testing.T) {
 
 	if m.Expired() {
 		t.Error("expired twice")
+	}
+}
+
+func TestStrip(t *testing.T) {
+	for _, c := range []struct{ output, pattern string }{
+		{"a\tb", "^a\tb$"},
+		{"a\x7fb\x00c\x07d", "^abcd$"},
+		{"\x1bP1$r0m\x1b\\x", "^x$"},
+		{"\x1b^private\x07\x1b_app\x1b\\\x1bXsos\x07x", "^x$"},
+		{"\x1b)0\x1b*B\x1b+B\x1b#8\x1b%Gx", "^x$"},
+		{"\x1b[2@a\x1b[3~b\x1b[?25lc", "^abc$"},
+		{"\x1b]0;one\x1b\\x\x1b]0;two\x07y", "^xy$"},
+		{"\x1b]0;a\x1b\x1b\\x", "^x$"},
+		{"\x1b]0;a\x1bzb\x07x", "^x$"},
+		{"\x1b7a\x1b8b", "^ab$"},
+	} {
+		m, err := New([]Rule{{Pattern: c.pattern, Send: "ok", NoEnter: true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var got [][]byte
+		for i := range len(c.output) {
+			got = append(got, m.Feed([]byte{c.output[i]})...)
+		}
+
+		if len(got) != 1 || string(got[0]) != "ok" {
+			t.Errorf("%q byte by byte against %q: %q", c.output, c.pattern, got)
+		}
+
+		whole, _ := New([]Rule{{Pattern: c.pattern, Send: "ok", NoEnter: true}})
+		if got := whole.Feed([]byte(c.output)); len(got) != 1 {
+			t.Errorf("%q against %q: %q", c.output, c.pattern, got)
+		}
+	}
+}
+
+func TestConsumedOutput(t *testing.T) {
+	m, _ := New([]Rule{{Pattern: `\$ $`, Send: "one"}, {Pattern: `\$ $`, Send: "two"}})
+
+	if got := m.Feed([]byte("host$ ")); len(got) != 1 || string(got[0]) != "one\r" {
+		t.Fatalf("first prompt: %q", got)
+	}
+
+	if got := m.Feed([]byte("output\r\n")); got != nil {
+		t.Errorf("the matched prompt matched again: %q", got)
+	}
+
+	if got := m.Feed([]byte("host$ ")); len(got) != 1 || string(got[0]) != "two\r" {
+		t.Errorf("second prompt: %q", got)
+	}
+
+	long, _ := New([]Rule{{Pattern: "^start", Send: "x"}})
+	long.Feed([]byte("star"))
+	long.Feed(bytes.Repeat([]byte("z"), 8192))
+
+	if got := long.Feed([]byte("t")); got != nil || len(long.tail) != 8192 {
+		t.Errorf("the tail grows past its limit: %d, %q", len(long.tail), got)
+	}
+}
+
+func TestTimeoutRestarts(t *testing.T) {
+	m, _ := New([]Rule{{Pattern: "a", Send: "1", Timeout: 5}, {Pattern: "b", Send: "2", Timeout: 5}, {Pattern: "c", Send: "3"}})
+
+	at := time.Now()
+	m.now = func() time.Time { return at }
+	m.started = at
+
+	at = at.Add(4 * time.Second)
+	m.Feed([]byte("a"))
+
+	at = at.Add(4 * time.Second)
+
+	if m.Expired() {
+		t.Error("the clock did not restart when the first rule fired")
+	}
+
+	at = at.Add(time.Second)
+
+	if !m.Expired() {
+		t.Error("not expired exactly at the timeout")
+	}
+
+	d, _ := New([]Rule{{Pattern: "c", Send: "3"}})
+	d.now = func() time.Time { return at }
+	d.started = at
+
+	at = at.Add(29 * time.Second)
+
+	if d.Expired() {
+		t.Error("the default timeout is shorter than 30 seconds")
+	}
+
+	at = at.Add(time.Second)
+
+	if !d.Expired() {
+		t.Error("the default timeout is longer than 30 seconds")
 	}
 }

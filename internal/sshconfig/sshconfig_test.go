@@ -1,6 +1,8 @@
 package sshconfig
 
 import (
+	"crypto/sha1"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -161,6 +163,16 @@ func TestIncludeAndErrors(t *testing.T) {
 		t.Errorf("a relative Include of a file outside ~/.ssh: %v, %v", e, err)
 	}
 
+	other := t.TempDir()
+	os.WriteFile(filepath.Join(other, "abs.conf"), []byte("Host absolute\n    Port 2500\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "chain1"), []byte("Include chain2\nInclude "+filepath.Join(other, "abs.conf")+"\nInclude %d/.ssh/conf.d/a.conf\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "chain2"), []byte("Include chain3\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "chain3"), []byte("Host third\n    Port 2600\n"), 0o600)
+
+	if ch, err := Load(filepath.Join(dir, "chain1")); err != nil || !reflect.DeepEqual(ch.Hosts(), []string{"third", "absolute", "alpha"}) || ch.Lookup("absolute", "").Get("port") != "2500" {
+		t.Errorf("nested, absolute and %%d Include: %v, %v", ch, err)
+	}
+
 	if empty, err := Load(filepath.Join(dir, "none")); err != nil || len(empty.Hosts()) != 0 {
 		t.Errorf("missing file: %v, %v", empty, err)
 	}
@@ -218,6 +230,10 @@ func TestOpenSSHRules(t *testing.T) {
 		{"Host b\n  Port 2302 # trailing comment\n  ProxyCommand nc %h %p\n  ProxyJump j2\n", "b", "proxyjump", ""},
 		{"Host c\n  ProxyJump j3\n  ProxyCommand nc %h %p\n", "c", "proxyjump", "j3"},
 		{"Host c\n  ProxyJump j3\n  ProxyCommand nc %h %p\n", "c", "proxycommand", ""},
+		{"Match localuser me\n    Port 2212\n", "any", "port", "2212"},
+		{"Match localuser !me,*\n    Port 2212\n", "any", "port", ""},
+		{"Host q\n    User \"a\\\\b\\\"c\"\n", "q", "user", `a\b"c`},
+		{"Host q\n    User a#b\n", "q", "user", "a#b"},
 	} {
 		if got := parse(want.config).Lookup(want.host, "").Get(want.key); got != want.value {
 			t.Errorf("%q, host %s: %s is %q, OpenSSH 10.6 says %q", want.config, want.host, want.key, got, want.value)
@@ -235,6 +251,26 @@ func TestOpenSSHRules(t *testing.T) {
 	v := parse("Match version OpenSSH_*\n    User from-version\nHost *\n    Port 2211\n")
 	if o := v.Lookup("any", ""); o.Get("user") != "" || o.Get("port") != "2211" || !reflect.DeepEqual(v.Skipped, []string{"version"}) {
 		t.Errorf("Match version: %v, skipped %v", o.values, v.Skipped)
+	}
+
+	given := parse("Host x\n    User cfg\nMatch user cfg\n    Port 2213\n")
+	if a, b := given.Lookup("x", "given").Get("port"), given.Lookup("x", "").Get("port"); a != "" || b != "2213" {
+		t.Errorf("Match user with the user given %q, from the file %q", a, b)
+	}
+
+	local := parse("Match localuser me\n    Port 2214\nMatch localuser other\n    User wrong\n").Lookup("any", "other")
+	if local.Get("port") != "2214" || local.Get("user") != "" {
+		t.Errorf("Match localuser with another remote user: %v", local.values)
+	}
+
+	if got := HostName(parse("Host p\n    HostName a%%h%h\n").Lookup("p", "")); got != "a%hp" {
+		t.Errorf("%%%% in HostName: %q", got)
+	}
+
+	many := parse("Host m\n    SendEnv LANG\n    SendEnv LC_*\n    CertificateFile c1\n    CertificateFile c2\n    SetEnv A=1\n    SetEnv B=2\nHost *\n    SendEnv LANG\n").Lookup("m", "")
+	if !reflect.DeepEqual(many.All("sendenv"), []string{"LANG", "LC_*"}) || !reflect.DeepEqual(many.All("certificatefile"), []string{"c1", "c2"}) ||
+		!reflect.DeepEqual(many.All("setenv"), []string{"A=1", "B=2"}) {
+		t.Errorf("repeated keywords: %v", many.values)
 	}
 
 	twice := parse("IdentityFile ~/a\nMatch final\n    IdentityFile ~/a\n    IdentityFile ~/b\n").Lookup("any", "")
@@ -260,8 +296,13 @@ func TestExpandTokens(t *testing.T) {
 		t.Errorf("tokens: %q, want %q", got, want)
 	}
 
-	if got := c.Expand("%C", o); len(got) != 40 || got == c.Expand("%C", c.Lookup("other", "")) {
+	hash := sha1.Sum([]byte(full + "h.example" + "2300" + "u" + "j1"))
+	if got := c.Expand("%C", o); got != hex.EncodeToString(hash[:]) || got == c.Expand("%C", c.Lookup("other", "")) {
 		t.Errorf("%%C: %q", got)
+	}
+
+	if got := c.Expand("~", o); got != filepath.Join("/home/me") {
+		t.Errorf("a lone ~: %q", got)
 	}
 
 	if got := c.Expand("${VEZA_KEYS}/id_%r", o); got != "/keys/id_u" {

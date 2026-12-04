@@ -18,6 +18,8 @@ func TestExpand(t *testing.T) {
 			return "", true, errors.New("failed")
 		case "LT":
 			return "<IP>", true, nil
+		case "X11", "MY_VAR":
+			return kind, true, nil
 		}
 
 		return "", false, nil
@@ -33,6 +35,7 @@ func TestExpand(t *testing.T) {
 		"<<IP>> <IP":                 "<10.0.0.1> <IP",
 		"<LT> is not expanded twice": "<IP> is not expanded twice",
 		"cat <file >out <USER>":      "cat <file >out admin",
+		"<X11> <MY_VAR> <:x> <A-B>":  "X11 MY_VAR <:x> <A-B>",
 	} {
 		if got, err := Expand(text, lookup); err != nil || got != want {
 			t.Errorf("%q: %q, %v; want %q", text, got, err, want)
@@ -55,6 +58,8 @@ func TestTitle(t *testing.T) {
 			return "", true, errors.New("no such variable")
 		case "PASS":
 			return "s3cret", true, nil
+		case "IP", "PORT", "UUID", "DATE", "TIME", "ENV":
+			return kind + argument, true, nil
 		}
 
 		return "", false, nil
@@ -70,6 +75,8 @@ func TestTitle(t *testing.T) {
 		{"<GV:missing>", "x", "core"},
 		{"  ", "x", "core"},
 		{"lab <b>", "x", "lab <b>"},
+		{"<IP> <PORT> <UUID> <DATE> <TIME> <ENV:HOME>", "x", "IP PORT UUID DATE TIME ENVHOME"},
+		{"<TITLE>", "x", "core"},
 	} {
 		if got := Title(tc.template, "core", tc.window, lookup); got != tc.want {
 			t.Errorf("%q with %q: %q, want %q", tc.template, tc.window, got, tc.want)
