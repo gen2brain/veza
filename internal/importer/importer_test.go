@@ -11,9 +11,11 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"unicode/utf16"
 
@@ -648,5 +650,105 @@ func TestRDCMan(t *testing.T) {
 
 	if _, err := RDCMan(filepath.Join(dir, "other.xml")); err == nil {
 		t.Error("an XML file of another program was accepted")
+	}
+}
+
+func TestMobaXterm(t *testing.T) {
+	dir := t.TempDir()
+
+	text := "[Misc]\r\nLastSession=old|#109#0%old.example%22%%\r\n" +
+		"[Bookmarks]\r\nSubRep=\r\nImgNum=42\r\n" +
+		"Caf\xe9 \x80 box = #109#0%cafe.example%22%<default>%%-1%-1%ls__PTVIRG__ pwd%%%%0%0%0%%%-1%0%0%0%%1080%%0%0%1%#MobaFont%10#0# #-1\r\n" +
+		"Admin__DIEZE__1=;  logout#132#0%10.0.0.1%2222%root%%0%-1%%gw.example%2200%ops%0%0%0%%%-1#MobaFont#0# #-1\r\n" +
+		"Admin 2=#109#0%10.0.0.2%22%root%%0%-1%%gw.example%2200%ops%0%0%0%%%-1#MobaFont#0# #-1\r\n" +
+		"Deep=#109#0%10.0.0.3%22%%%0%-1%%gw.example__PIPE__inner%2200__PIPE__22%ops__PIPE__<default>%0#MobaFont#0# #-1\r\n" +
+		"No host=#109#0%%22%%\r\n" +
+		"Files=#140#7%files.example%22%me%\r\n" +
+		"[Bookmarks_1]\r\nSubRep=Office\\Windows\r\nImgNum=41\r\n" +
+		"Desk=#91#4%desk.corp%3390%CORP\\anna%0%0%0%0%-1%#MobaFont#0# #-1\r\n" +
+		"Screen=#128#5%10.0.0.9%5901%-1%-1%%%%%-1#MobaFont#0# #-1\r\n" +
+		"[Bookmarks_2]\r\nSubRep=Office\r\nImgNum=41\r\n" +
+		"Switch=#98#1%10.0.0.10%23%%%2%%%%%0%0%%1080%#MobaFont#0# #-1\r\n" +
+		"COM5  (USB-SERIAL CH340 (COM5))=#131#8%0%1115200%3%0%0%1%2%COM5  (USB-SERIAL CH340 (COM5))#MobaFont#0# #-1\r\n" +
+		"Old serial=#131#8%COM3%9600%0%0%0%1%2#MobaFont#0# #-1\r\n" +
+		"COM7  (Prolific)=#131#8%-1%7%3%0%0%1%2#MobaFont#0# #-1\r\n" +
+		"Lost serial=#131#8%-1%7%3%0%0%1%2#MobaFont#0# #-1\r\n" +
+		"[Bookmarks_3]\r\nSubRep=Empty\r\nImgNum=41\r\n" +
+		"[Bookmarks_4]\r\nSubRep=Web only\r\nImgNum=41\r\nIntranet=#313#11%http://intranet%\r\n" +
+		"[Passwords]\r\nroot@10.0.0.1=encrypted\r\n"
+
+	if err := os.WriteFile(filepath.Join(dir, "MobaXterm.ini"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	nodes, err := MobaXterm(filepath.Join(dir, "MobaXterm.ini"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	byName := map[string]*store.Node{}
+
+	var walk func([]*store.Node, string)
+
+	walk = func(list []*store.Node, path string) {
+		for _, n := range list {
+			byName[path+n.Name] = n
+			walk(n.Children, path+n.Name+"/")
+		}
+	}
+
+	walk(nodes, "")
+
+	want := []string{"Café € box", "Admin#1", "Admin 2", "Deep", "ops@gw.example", "inner", "Office", "Office/Windows",
+		"Office/Windows/Desk", "Office/Windows/Screen", "Office/Switch", "Office/COM5  (USB-SERIAL CH340 (COM5))",
+		"Office/Old serial", "Office/COM7  (Prolific)"}
+	if len(byName) != len(want) {
+		t.Errorf("imported %d nodes, want %d: %v", len(byName), len(want), slices.Sorted(maps.Keys(byName)))
+	}
+
+	for _, name := range want {
+		if byName[name] == nil {
+			t.Fatalf("no %q in %v", name, slices.Sorted(maps.Keys(byName)))
+		}
+	}
+
+	if c := byName["Café € box"]; c.Protocol != "ssh" || c.Host != "cafe.example" || c.User != "" || c.Port != 0 || c.ForwardX11 != store.On || c.Jump != "" {
+		t.Errorf("cafe: %+v", c.Settings)
+	}
+
+	gw := byName["ops@gw.example"]
+	if gw.Host != "gw.example" || gw.User != "ops" || gw.Port != 2200 || gw.Jump != "" {
+		t.Errorf("gateway: %+v", gw.Settings)
+	}
+
+	a1, a2 := byName["Admin#1"], byName["Admin 2"]
+	if a1.Host != "10.0.0.1" || a1.Port != 2222 || a1.User != "root" || a1.ForwardX11 != store.Off || a1.Jump != gw.ID || a2.Jump != gw.ID {
+		t.Errorf("admins: %+v / %+v", a1.Settings, a2.Settings)
+	}
+
+	if inner, deep := byName["inner"], byName["Deep"]; inner.Jump != gw.ID || inner.User != "" || deep.Jump != inner.ID {
+		t.Errorf("gateway chain: inner %+v, deep %+v", inner.Settings, deep.Settings)
+	}
+
+	if d := byName["Office/Windows/Desk"]; d.Protocol != "rdp" || d.Host != "desk.corp" || d.Port != 3390 || d.User != "anna" || d.Domain != "CORP" {
+		t.Errorf("desk: %+v", d.Settings)
+	}
+
+	if s := byName["Office/Windows/Screen"]; s.Protocol != "vnc" || s.Port != 5901 || s.ViewOnly != store.On || s.User != "" {
+		t.Errorf("screen: %+v", s.Settings)
+	}
+
+	if s := byName["Office/Switch"]; s.Protocol != "telnet" || s.Host != "10.0.0.10" || s.Port != 0 {
+		t.Errorf("switch: %+v", s.Settings)
+	}
+
+	for name, want := range map[string][2]any{
+		"Office/COM5  (USB-SERIAL CH340 (COM5))": {"COM5", 115200},
+		"Office/Old serial":                      {"COM3", 9600},
+		"Office/COM7  (Prolific)":                {"COM7", 0},
+	} {
+		if s := byName[name]; s.Protocol != "serial" || s.Device != want[0] || s.Baud != want[1] {
+			t.Errorf("%s: %+v", name, s.Settings)
+		}
 	}
 }

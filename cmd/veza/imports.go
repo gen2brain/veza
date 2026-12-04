@@ -140,6 +140,9 @@ func importMenu() iup.Ihandle {
 		item("Remmina profiles", func() {
 			importInto("Remmina", remmina, nil, func() ([]*store.Node, error) { return importer.Remmina(remmina) })
 		}),
+		item("MobaXterm...", func() {
+			importFiles("MobaXterm", chooseFiles("MobaXterm sessions", home, "*.mxtsessions;*.ini;*.MXTSESSIONS;*.INI", "MobaXterm sessions (.mxtsessions, MobaXterm.ini)"), importer.MobaXterm)
+		}),
 		item("mRemoteNG...", func() {
 			file := chooseFile("mRemoteNG connections (confCons.xml)", home)
 			if file == "" {
