@@ -342,7 +342,7 @@ func keyPassphrase() func(file string) ([]byte, error) {
 			return nil, context.Canceled
 		}
 
-		if reply.keep {
+		if reply.keep && opens(file, reply.value) {
 			if err := savePassword(account, reply.value); err != nil {
 				onMain(func() { iup.MessageError(iup.GetHandle("dlg"), keyringError(err)) })
 			}
@@ -350,6 +350,17 @@ func keyPassphrase() func(file string) ([]byte, error) {
 
 		return []byte(reply.value), nil
 	}
+}
+
+func opens(file, passphrase string) bool {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return false
+	}
+
+	_, err = ssh.ParsePrivateKeyWithPassphrase(data, []byte(passphrase))
+
+	return err == nil
 }
 
 type answer struct {

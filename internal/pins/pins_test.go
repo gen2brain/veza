@@ -53,6 +53,13 @@ func TestStore(t *testing.T) {
 		t.Errorf("the other host after a change: %q, %v", b, ok)
 	}
 
+	empty := filepath.Join(t.TempDir(), "null.json")
+	os.WriteFile(empty, []byte("null"), 0o600)
+
+	if s, err := Open(empty); err != nil || s.Set("a:1", "aa") != nil {
+		t.Errorf("a file holding null: %v", err)
+	}
+
 	if dir, err := os.Stat(filepath.Dir(path)); err != nil || runtime.GOOS != "windows" && dir.Mode().Perm() != 0o700 {
 		t.Errorf("folder: %v, %v", dir.Mode(), err)
 	}

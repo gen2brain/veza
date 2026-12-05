@@ -243,4 +243,14 @@ func TestDropped(t *testing.T) {
 	if _, err := c.Read(make([]byte, 8)); err == nil || !c.Dropped() {
 		t.Errorf("a failed read: %v, dropped %v", err, c.Dropped())
 	}
+
+	c, server := pair(t, Options{})
+
+	go server.Write([]byte{iac})
+
+	c.conn.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
+
+	if _, err := c.Read(make([]byte, 8)); err == nil || !c.Dropped() {
+		t.Errorf("a read failing inside a command: %v, dropped %v", err, c.Dropped())
+	}
 }

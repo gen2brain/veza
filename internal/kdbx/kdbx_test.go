@@ -25,11 +25,11 @@ func TestOpen(t *testing.T) {
 		"Lab/web":             {User: "deploy", URL: "https://web.lab", Password: "ünïcode-pw"},
 	}
 
-	if len(db.Entries()) != len(want) {
-		t.Fatalf("entries: %+v", db.Entries())
+	if len(db.entries) != len(want) {
+		t.Fatalf("entries: %+v", db.entries)
 	}
 
-	for _, e := range db.Entries() {
+	for _, e := range db.entries {
 		w, ok := want[strings.Join(e.Path, "/")]
 		if !ok || e.User != w.User || e.URL != w.URL || e.Password != w.Password || len(e.ID) != 32 {
 			t.Errorf("entry %+v", e)
@@ -60,7 +60,7 @@ func TestCredentials(t *testing.T) {
 	}
 
 	db, err := Open("testdata/keyed.kdbx", "key pass", "testdata/with.key")
-	if err != nil || len(db.Entries()) != 1 || db.Entries()[0].User != "root" || db.Entries()[0].Password == "" {
+	if err != nil || len(db.entries) != 1 || db.entries[0].User != "root" || db.entries[0].Password == "" {
 		t.Fatalf("password and key file: %+v, %v", db, err)
 	}
 
@@ -83,6 +83,13 @@ func TestCredentials(t *testing.T) {
 
 	if _, err := Open("kdbx.go", "x", ""); err == nil || errors.Is(err, ErrCredentials) {
 		t.Errorf("not a database: %v", err)
+	}
+
+	rootless := gokeepasslib.NewDatabase()
+	rootless.Content.Root = nil
+
+	if _, err := load("rootless.kdbx", rootless); err == nil {
+		t.Error("a database without a root group opened")
 	}
 }
 
@@ -150,7 +157,7 @@ func TestRecycleBinAndKeyFile(t *testing.T) {
 		t.Fatalf("key file alone: %v", err)
 	}
 
-	if got := db.Entries(); len(got) != 1 || got[0].Title != "Kept" || got[0].Password != "Kept pw" || !reflect.DeepEqual(got[0].Path, []string{"Kept"}) {
+	if got := db.entries; len(got) != 1 || got[0].Title != "Kept" || got[0].Password != "Kept pw" || !reflect.DeepEqual(got[0].Path, []string{"Kept"}) {
 		t.Errorf("with the recycle bin: %+v", got)
 	}
 
@@ -168,6 +175,6 @@ func TestRecycleBinAndKeyFile(t *testing.T) {
 	}
 
 	if got := db.Find("trashed"); len(got) != 1 || !reflect.DeepEqual(got[0].Path, []string{"Recycle Bin", "Trashed"}) {
-		t.Errorf("a recycle bin that is switched off: %+v", db.Entries())
+		t.Errorf("a recycle bin that is switched off: %+v", db.entries)
 	}
 }

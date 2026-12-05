@@ -290,12 +290,35 @@ func (s *Store) Insert(parent *Node, pos int, n *Node) error {
 		return fmt.Errorf("store: identifier %s is used twice", n.ID)
 	}
 
+	if n.Kind == Connection && len(n.Children) > 0 {
+		return fmt.Errorf("store: connection %s has children", n.ID)
+	}
+
+	s.ids[n.ID] = n
+
+	if err := s.index(n); err != nil {
+		s.unindex(n)
+
+		return fmt.Errorf("store: %w", err)
+	}
+
 	pos = min(max(pos, 0), len(parent.Children))
 	parent.Children = append(parent.Children[:pos], append([]*Node{n}, parent.Children[pos:]...)...)
 	n.parent = parent
-	s.ids[n.ID] = n
 
-	return s.index(n)
+	return nil
+}
+
+func (s *Store) unindex(n *Node) {
+	if s.ids[n.ID] == n {
+		delete(s.ids, n.ID)
+	}
+
+	for _, c := range n.Children {
+		if c != nil {
+			s.unindex(c)
+		}
+	}
 }
 
 // Remove deletes the node and everything in it.
@@ -381,6 +404,17 @@ func lasting(nodes []*Node) []*Node {
 	}
 
 	return out
+}
+
+// ChildPort returns the port a connection with the protocol gets inside this group when it sets none.
+func (n *Node) ChildPort(protocol string) int {
+	for p := n; p != nil; p = p.parent {
+		if p.Port != 0 && (p.Protocol == "" || p.Protocol == protocol) {
+			return p.Port
+		}
+	}
+
+	return ports[protocol]
 }
 
 // Resolve returns the settings of the node with the inherited values and the defaults filled in.

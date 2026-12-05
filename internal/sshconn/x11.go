@@ -27,12 +27,13 @@ type display struct {
 }
 
 func parseDisplay(value string) (display, error) {
-	host, rest, ok := strings.Cut(value, ":")
-	if !ok || rest == "" {
+	i := strings.LastIndex(value, ":")
+	if i < 0 || i == len(value)-1 {
 		return display{}, fmt.Errorf("sshconn: no usable DISPLAY (%q)", value)
 	}
 
-	number, screen, _ := strings.Cut(rest, ".")
+	host := value[:i]
+	number, screen, _ := strings.Cut(value[i+1:], ".")
 
 	n, err := strconv.Atoi(number)
 	if err != nil || n < 0 {
@@ -45,9 +46,12 @@ func parseDisplay(value string) (display, error) {
 		d.screen = uint32(s)
 	}
 
-	if host == "" || host == "unix" {
+	switch {
+	case host == "" || host == "unix":
 		d.network, d.address = "unix", "/tmp/.X11-unix/X"+number
-	} else {
+	case strings.HasPrefix(host, "/"):
+		d.network, d.address = "unix", host+":"+number
+	default:
 		d.network, d.address = "tcp", net.JoinHostPort(host, strconv.Itoa(6000+n))
 	}
 

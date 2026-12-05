@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,7 +21,12 @@ import (
 	"golang.org/x/crypto/ssh/agent"
 )
 
-const passwordTries = 3
+const (
+	passwordTries   = 3
+	keepaliveMissed = 3
+)
+
+var errNoReply = errors.New("sshconn: the server stopped answering")
 
 // Config describes one connection.
 type Config struct {
@@ -93,7 +99,7 @@ func (c *Config) address() string {
 	return net.JoinHostPort(c.Host, strconv.Itoa(port))
 }
 
-func (c *Config) signers(agentConn *io.Closer) func() ([]ssh.Signer, error) {
+func (c *Config) signers(agentConn *io.Closer, failed *[]error) func() ([]ssh.Signer, error) {
 	return func() ([]ssh.Signer, error) {
 		var out []ssh.Signer
 
@@ -110,7 +116,9 @@ func (c *Config) signers(agentConn *io.Closer) func() ([]ssh.Signer, error) {
 		for _, file := range c.Keys {
 			signer, err := c.load(file)
 			if err != nil {
-				return nil, err
+				*failed = append(*failed, err)
+
+				continue
 			}
 
 			out = append(out, signer)
@@ -222,8 +230,10 @@ func Dial(ctx context.Context, cfg *Config) (*Client, error) {
 		}
 	}
 
+	var keyErrs []error
+
 	if cfg.Agent || len(cfg.Keys) > 0 {
-		config.Auth = append(config.Auth, ssh.PublicKeysCallback(cfg.signers(&client.agent)))
+		config.Auth = append(config.Auth, ssh.PublicKeysCallback(cfg.signers(&client.agent, &keyErrs)))
 	}
 
 	if cfg.Challenge != nil {
@@ -264,7 +274,7 @@ func Dial(ctx context.Context, cfg *Config) (*Client, error) {
 			}
 		}
 
-		return nil, err
+		return nil, errors.Join(append([]error{err}, keyErrs...)...)
 	}
 
 	client.Client = ssh.NewClient(c, chans, reqs)
@@ -400,7 +410,7 @@ func (s *Shell) Close() error {
 	return nil
 }
 
-// Keepalive sends a request every interval until the context ends or the connection fails.
+// Keepalive sends a request every interval and closes the connection when three intervals pass without a reply.
 func (c *Client) Keepalive(ctx context.Context, interval time.Duration) error {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -410,9 +420,26 @@ func (c *Client) Keepalive(ctx context.Context, interval time.Duration) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-ticker.C:
-			if _, _, err := c.SendRequest("keepalive@openssh.com", true, nil); err != nil {
+		}
+
+		reply := make(chan error, 1)
+
+		go func() {
+			_, _, err := c.SendRequest("keepalive@openssh.com", true, nil)
+			reply <- err
+		}()
+
+		select {
+		case err := <-reply:
+			if err != nil {
 				return err
 			}
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(keepaliveMissed * interval):
+			c.Close()
+
+			return errNoReply
 		}
 	}
 }
@@ -449,14 +476,13 @@ func copyFile(dst io.Writer, src io.Reader, name string, done *int64, progress f
 	}
 }
 
-// Download copies the remote file or folder to the local path; progress gets the file and the bytes of the whole transfer so far.
-func Download(ctx context.Context, files *sftp.Client, remote, local string, progress func(name string, done int64)) error {
-	var done int64
-
-	return download(ctx, files, remote, local, &done, progress)
+// LocalName reports if a name listed by the server is safe to use as a local file name.
+func LocalName(name string) bool {
+	return name != "." && name == filepath.Base(name) && filepath.IsLocal(name) && !strings.ContainsRune(name, '/')
 }
 
-func download(ctx context.Context, files *sftp.Client, remote, local string, done *int64, progress func(name string, done int64)) error {
+// Download copies the remote file or folder to the local path; progress gets the file and the bytes of the whole transfer so far.
+func Download(ctx context.Context, files *sftp.Client, remote, local string, progress func(name string, done int64)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -466,57 +492,109 @@ func download(ctx context.Context, files *sftp.Client, remote, local string, don
 		return err
 	}
 
+	var done int64
+
+	return download(ctx, files, remote, local, info, &done, progress)
+}
+
+func download(ctx context.Context, files *sftp.Client, remote, local string, info os.FileInfo, done *int64, progress func(name string, done int64)) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	info, err := followFile(files, remote, info)
+	if err != nil || info == nil {
+		return err
+	}
+
 	if !info.IsDir() {
-		src, err := files.Open(remote)
-		if err != nil {
-			return err
-		}
-
-		defer src.Close()
-
-		dst, err := os.OpenFile(local, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, info.Mode().Perm()|0o600)
-		if err != nil {
-			return err
-		}
-
-		if err := copyFile(dst, readerFunc(func(p []byte) (int, error) {
-			if err := ctx.Err(); err != nil {
-				return 0, err
-			}
-
-			return src.Read(p)
-		}), path.Base(remote), done, progress); err != nil {
-			dst.Close()
-			os.Remove(local)
-
-			return err
-		}
-
-		if err := dst.Close(); err != nil {
-			os.Remove(local)
-
-			return err
-		}
-
-		return nil
+		return downloadFile(ctx, files, remote, local, info, done, progress)
 	}
 
 	if err := os.MkdirAll(local, info.Mode().Perm()|0o700); err != nil {
 		return err
 	}
 
-	list, err := files.ReadDir(remote)
+	list, err := listDir(files, remote)
 	if err != nil {
 		return err
 	}
 
 	for _, e := range list {
-		if err := download(ctx, files, path.Join(remote, e.Name()), filepath.Join(local, e.Name()), done, progress); err != nil {
+		if err := download(ctx, files, path.Join(remote, e.Name()), filepath.Join(local, e.Name()), e, done, progress); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+func downloadFile(ctx context.Context, files *sftp.Client, remote, local string, info os.FileInfo, done *int64, progress func(name string, done int64)) error {
+	src, err := files.Open(remote)
+	if err != nil {
+		return err
+	}
+
+	defer src.Close()
+
+	dst, err := os.CreateTemp(filepath.Dir(local), "."+filepath.Base(local)+".*.part")
+	if err != nil {
+		return err
+	}
+
+	err = copyFile(dst, readerFunc(func(p []byte) (int, error) {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+
+		return src.Read(p)
+	}), path.Base(remote), done, progress)
+
+	if err == nil {
+		err = dst.Chmod(info.Mode().Perm()&0o755 | 0o600)
+	}
+
+	if cerr := dst.Close(); err == nil {
+		err = cerr
+	}
+
+	if err == nil {
+		err = os.Rename(dst.Name(), local)
+	}
+
+	if err != nil {
+		os.Remove(dst.Name())
+	}
+
+	return err
+}
+
+func followFile(files *sftp.Client, remote string, info os.FileInfo) (os.FileInfo, error) {
+	if info.Mode()&os.ModeSymlink == 0 {
+		return info, nil
+	}
+
+	target, err := files.Stat(remote)
+	if err != nil || target.IsDir() {
+		return nil, err
+	}
+
+	return target, nil
+}
+
+func listDir(files *sftp.Client, remote string) ([]os.FileInfo, error) {
+	list, err := files.ReadDir(remote)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, e := range list {
+		if !LocalName(e.Name()) {
+			return nil, fmt.Errorf("sshconn: the server listed the unsafe name %q in %s", e.Name(), remote)
+		}
+	}
+
+	return list, nil
 }
 
 // Upload copies the local file or folder to the remote path; progress gets the file and the bytes of the whole transfer so far.
@@ -537,38 +615,7 @@ func upload(ctx context.Context, files *sftp.Client, local, remote string, done 
 	}
 
 	if !info.IsDir() {
-		src, err := os.Open(local)
-		if err != nil {
-			return err
-		}
-
-		defer src.Close()
-
-		dst, err := files.Create(remote)
-		if err != nil {
-			return err
-		}
-
-		if err := copyFile(dst, readerFunc(func(p []byte) (int, error) {
-			if err := ctx.Err(); err != nil {
-				return 0, err
-			}
-
-			return src.Read(p)
-		}), filepath.Base(local), done, progress); err != nil {
-			dst.Close()
-			files.Remove(remote)
-
-			return err
-		}
-
-		if err := dst.Close(); err != nil {
-			files.Remove(remote)
-
-			return err
-		}
-
-		return files.Chmod(remote, info.Mode().Perm())
+		return uploadFile(ctx, files, local, remote, info, done, progress)
 	}
 
 	if err := files.MkdirAll(remote); err != nil {
@@ -589,6 +636,60 @@ func upload(ctx context.Context, files *sftp.Client, local, remote string, done 
 	return nil
 }
 
+func uploadFile(ctx context.Context, files *sftp.Client, local, remote string, info os.FileInfo, done *int64, progress func(name string, done int64)) error {
+	src, err := os.Open(local)
+	if err != nil {
+		return err
+	}
+
+	defer src.Close()
+
+	part := path.Join(path.Dir(remote), "."+path.Base(remote)+".part")
+
+	dst, err := files.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
+	if err != nil {
+		return err
+	}
+
+	err = copyFile(dst, readerFunc(func(p []byte) (int, error) {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+
+		return src.Read(p)
+	}), filepath.Base(local), done, progress)
+
+	if cerr := dst.Close(); err == nil {
+		err = cerr
+	}
+
+	if err == nil {
+		err = files.Chmod(part, info.Mode().Perm())
+	}
+
+	if err == nil {
+		err = replace(files, part, remote)
+	}
+
+	if err != nil {
+		files.Remove(part)
+	}
+
+	return err
+}
+
+func replace(files *sftp.Client, from, to string) error {
+	if _, ok := files.HasExtension("posix-rename@openssh.com"); ok {
+		return files.PosixRename(from, to)
+	}
+
+	if err := files.Remove(to); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
+	return files.Rename(from, to)
+}
+
 // RemoteSize returns the bytes of the remote file, or of everything in the remote folder.
 func RemoteSize(ctx context.Context, files *sftp.Client, remote string) (int64, error) {
 	if err := ctx.Err(); err != nil {
@@ -600,11 +701,24 @@ func RemoteSize(ctx context.Context, files *sftp.Client, remote string) (int64, 
 		return 0, err
 	}
 
+	return remoteSize(ctx, files, remote, info)
+}
+
+func remoteSize(ctx context.Context, files *sftp.Client, remote string, info os.FileInfo) (int64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+
+	info, err := followFile(files, remote, info)
+	if err != nil || info == nil {
+		return 0, err
+	}
+
 	if !info.IsDir() {
 		return info.Size(), nil
 	}
 
-	list, err := files.ReadDir(remote)
+	list, err := listDir(files, remote)
 	if err != nil {
 		return 0, err
 	}
@@ -612,7 +726,7 @@ func RemoteSize(ctx context.Context, files *sftp.Client, remote string) (int64, 
 	var total int64
 
 	for _, e := range list {
-		n, err := RemoteSize(ctx, files, path.Join(remote, e.Name()))
+		n, err := remoteSize(ctx, files, path.Join(remote, e.Name()), e)
 		if err != nil {
 			return 0, err
 		}

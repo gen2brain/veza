@@ -525,3 +525,67 @@ end)
 		t.Errorf("logs %q", logs)
 	}
 }
+
+func TestEngineStop(t *testing.T) {
+	d := &device{tap: NewTap()}
+
+	source := `
+veza.on("connect", function(s) while true do end end)
+veza.on("before_connect", function(c) return false, "never asked" end)
+added = 0
+veza.every(0.1, function()
+  added = added + 1
+  veza.on("disconnect", function(s) end)
+  veza.action("Late " .. added, function(s) end)
+end)
+`
+
+	ctx, cancel := context.WithCancel(t.Context())
+
+	e, err := Start(ctx, "init.lua", source, d.host())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for range 30 {
+		e.Has("disconnect")
+		e.Actions()
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if !e.Has("disconnect") || len(e.Actions()) == 0 {
+		t.Fatalf("hooks added by a timer: %v %q", e.Has("disconnect"), e.Actions())
+	}
+
+	busy := make(chan struct{})
+	e.Fire("connect", d.session(), func() { close(busy) })
+
+	answered := make(chan bool, 1)
+	e.BeforeConnect(Connection{Name: "queued"}, func(ok bool, reason string, change Change) { answered <- ok })
+
+	cancel()
+
+	select {
+	case ok := <-answered:
+		if !ok {
+			t.Error("a hook ran after the engine stopped")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("a queued before_connect was never answered after the engine stopped")
+	}
+
+	select {
+	case <-busy:
+	case <-time.After(2 * time.Second):
+		t.Error("the stopped hook never finished")
+	}
+
+	late := make(chan bool, 1)
+	e.BeforeConnect(Connection{Name: "late"}, func(ok bool, reason string, change Change) { late <- ok })
+
+	select {
+	case <-late:
+	case <-time.After(time.Second):
+		t.Error("before_connect on a stopped engine was never answered")
+	}
+}

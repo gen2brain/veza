@@ -50,6 +50,21 @@ func TestResolve(t *testing.T) {
 		}
 	}
 
+	for name, node := range n {
+		if node.Kind != Connection || node.Port != 0 {
+			continue
+		}
+
+		r := node.Resolve()
+		if got := node.Parent().ChildPort(r.Protocol); got != r.Port {
+			t.Errorf("%s: the port hint %d, the port used %d", name, got, r.Port)
+		}
+
+		if got := node.Parent().ChildPort("vnc"); node.Parent().Port == 0 && got != 5900 {
+			t.Errorf("%s: a VNC port hint of %d", name, got)
+		}
+	}
+
 	if got := n["switch"].Path(); !reflect.DeepEqual(got, []string{"lab", "old", "switch"}) {
 		t.Errorf("path: %v", got)
 	}
@@ -513,6 +528,20 @@ func TestInsertAndOrder(t *testing.T) {
 
 	if err := s.Insert(n["lab"], 0, &Node{ID: first.ID, Kind: Connection}); err == nil || len(n["lab"].Children) != 3 {
 		t.Errorf("an identifier used twice: %v", err)
+	}
+
+	for name, bad := range map[string]*Node{
+		"a child with a used identifier": {ID: "fresh1", Kind: Group, Children: []*Node{{ID: "fresh2", Kind: Connection}, {ID: first.ID, Kind: Connection}}},
+		"a child without an identifier":  {ID: "fresh1", Kind: Group, Children: []*Node{{ID: "fresh2", Kind: Connection}, {Kind: Connection}}},
+		"a connection with children":     {ID: "fresh1", Kind: Connection, Children: []*Node{{ID: "fresh2", Kind: Connection}}},
+	} {
+		if err := s.Insert(n["lab"], 0, bad); err == nil {
+			t.Errorf("%s was inserted", name)
+		}
+
+		if len(n["lab"].Children) != 3 || s.Find("fresh1") != nil || s.Find("fresh2") != nil || s.Find(first.ID) != first {
+			t.Errorf("%s left the tree changed: %+v", name, n["lab"].Children)
+		}
 	}
 
 	if err := s.Move(n["old"], n["lab"], 3); err != nil || n["lab"].Children[2] != n["old"] {

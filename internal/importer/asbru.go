@@ -200,7 +200,7 @@ func Asbru(file string) ([]*store.Node, error) {
 	}
 
 	root, ok := cfg.Environments[asbruRoot]
-	if !ok {
+	if !ok || root == nil {
 		return nil, fmt.Errorf("importer: %s has no connections tree", file)
 	}
 

@@ -17,6 +17,7 @@ import (
 	"github.com/gen2brain/iup-go/iup"
 	"github.com/gen2brain/pngn"
 
+	"github.com/gen2brain/veza/internal/proc"
 	"github.com/gen2brain/veza/internal/script"
 )
 
@@ -40,7 +41,7 @@ type display struct {
 	message   string
 
 	frame   func(f func(pix []byte, width, height int))
-	locked  bool
+	locked  atomic.Bool
 	copied  string
 	offered string
 	cursors map[[sha256.Size]byte]iup.Ihandle
@@ -150,6 +151,11 @@ func (d *display) loop(ctx context.Context, reconnect bool, once func() int) {
 			d.tell(strings.SplitN(last, "\n", 2)[0])
 		}
 
+		select {
+		case <-d.wake:
+		default:
+		}
+
 		d.idle.Store(true)
 
 		select {
@@ -168,15 +174,19 @@ func (d *display) scriptSession(context.Context) *script.Session {
 	return &script.Session{
 		Name: d.title, Kind: "desktop",
 		Write: func(data []byte) error {
-			if d.since.Load() == 0 || d.typeText == nil {
+			d.mu.Lock()
+			typeText := d.typeText
+			d.mu.Unlock()
+
+			if d.since.Load() == 0 || typeText == nil {
 				return errors.New("the session is not connected")
 			}
 
-			if d.locked {
+			if d.locked.Load() {
 				return errors.New("the session is view only")
 			}
 
-			return d.typeText(string(data))
+			return typeText(string(data))
 		},
 		Log:       func(text string) { onMain(func() { say(d.title + ": " + text) }) },
 		Close:     func() { onMain(func() { closeSession(d.session) }) },
@@ -185,7 +195,7 @@ func (d *display) scriptSession(context.Context) *script.Session {
 }
 
 func (d *display) fire(event string) {
-	if e := engine; e != nil && e.Has(event) {
+	if e := engine.Load(); e != nil && e.Has(event) {
 		e.Fire(event, d.scriptSession(context.Background()), nil)
 	}
 }
@@ -216,7 +226,7 @@ func lines(text string, key func(r rune) error, enter func() error) error {
 
 func (d *display) attempt(ctx context.Context, once func() int) int {
 	if d.auto.before != "" {
-		d.say("Before: " + d.auto.before)
+		d.say("Before: " + d.auto.shown[0])
 	}
 
 	stop, err := d.auto.runBefore(ctx, &output{})
@@ -231,8 +241,7 @@ func (d *display) attempt(ctx context.Context, once func() int) int {
 
 	if outcome != displayFailed && strings.TrimSpace(d.auto.after) != "" {
 		out := &output{}
-		cmd := shell(ctx, d.auto.after)
-		ownGroup(cmd)
+		cmd := proc.Shell(context.WithoutCancel(ctx), d.auto.after)
 		cmd.Stdout, cmd.Stderr = out, out
 
 		if err := cmd.Run(); err != nil && ctx.Err() == nil {
@@ -275,7 +284,7 @@ func newDisplay(title, message string) *display {
 	}
 	d.scripted = d.scriptSession
 	d.flags = func() []string {
-		if d.locked {
+		if d.locked.Load() {
 			return []string{"view only"}
 		}
 
@@ -333,6 +342,26 @@ func (d *display) onResize(start func(), apply func(width, height int)) {
 	}))
 }
 
+func (d *display) onCanvas(f func()) {
+	onMain(func() {
+		if position(d.session) >= 0 {
+			f()
+		}
+	})
+}
+
+func (d *display) size() [2]int {
+	return askMain(func() [2]int {
+		if position(d.session) < 0 {
+			return [2]int{}
+		}
+
+		w, h := d.wanted()
+
+		return [2]int{w, h}
+	})
+}
+
 func (d *display) wanted() (int, int) {
 	_, w, h := iup.GetInt2(d.canvas, "DRAWSIZE")
 
@@ -344,7 +373,7 @@ func (d *display) say(text string) {
 	d.message = text
 	d.mu.Unlock()
 
-	onMain(func() { iup.Update(d.canvas) })
+	d.onCanvas(func() { iup.Update(d.canvas) })
 }
 
 func (d *display) show() {
@@ -367,7 +396,7 @@ func (d *display) present() {
 		return
 	}
 
-	onMain(func() {
+	d.onCanvas(func() {
 		d.mu.Lock()
 		d.scheduled = false
 		area := d.dirty
@@ -500,7 +529,7 @@ func (d *display) copyOut(text string) {
 }
 
 func (d *display) copyIn() (string, bool) {
-	if d.locked {
+	if d.locked.Load() {
 		return "", false
 	}
 
@@ -524,14 +553,14 @@ func (d *display) pointer(hidden bool, width, height, hotX, hotY int, rgba []byt
 			name = "NONE"
 		}
 
-		onMain(func() { d.canvas.SetAttribute("CURSOR", name) })
+		d.onCanvas(func() { d.canvas.SetAttribute("CURSOR", name) })
 
 		return
 	}
 
 	key := sha256.Sum256(fmt.Appendf(rgba[:len(rgba):len(rgba)], "%d %d %d %d", width, height, hotX, hotY))
 
-	onMain(func() {
+	d.onCanvas(func() {
 		shape, ok := d.cursors[key]
 		if !ok {
 			shape = iup.ImageRGBA(width, height, rgba)

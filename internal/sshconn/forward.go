@@ -15,6 +15,8 @@ import (
 type Forwarding struct {
 	listener net.Listener
 	conns    sync.WaitGroup
+	ctx      context.Context
+	cancel   context.CancelFunc
 
 	mu   sync.Mutex
 	open map[net.Conn]struct{}
@@ -26,6 +28,8 @@ func (f *Forwarding) Addr() net.Addr { return f.listener.Addr() }
 
 // Close stops listening and closes the forwarded connections.
 func (f *Forwarding) Close() error {
+	f.cancel()
+
 	f.mu.Lock()
 	f.done = true
 
@@ -84,8 +88,8 @@ func (f *Forwarding) serve(handle func(net.Conn)) {
 	})
 }
 
-func (f *Forwarding) pipe(a net.Conn, dial func() (net.Conn, error)) {
-	b, err := dial()
+func (f *Forwarding) pipe(a net.Conn, dial func(ctx context.Context) (net.Conn, error)) {
+	b, err := dial(f.ctx)
 	if err != nil {
 		return
 	}
@@ -122,7 +126,9 @@ func halfClose(c net.Conn) {
 }
 
 func forwarding(l net.Listener) *Forwarding {
-	return &Forwarding{listener: l, open: map[net.Conn]struct{}{}}
+	ctx, cancel := context.WithCancel(context.Background())
+
+	return &Forwarding{listener: l, open: map[net.Conn]struct{}{}, ctx: ctx, cancel: cancel}
 }
 
 // Local listens on this computer and sends each connection to target as seen from the server.
@@ -134,7 +140,7 @@ func (c *Client) Local(ctx context.Context, listen, target string) (*Forwarding,
 
 	f := forwarding(l)
 	f.serve(func(conn net.Conn) {
-		f.pipe(conn, func() (net.Conn, error) { return c.Dial("tcp", target) })
+		f.pipe(conn, func(ctx context.Context) (net.Conn, error) { return c.DialContext(ctx, "tcp", target) })
 	})
 
 	return f, nil
@@ -149,7 +155,9 @@ func (c *Client) Remote(listen, target string) (*Forwarding, error) {
 
 	f := forwarding(l)
 	f.serve(func(conn net.Conn) {
-		f.pipe(conn, func() (net.Conn, error) { return net.Dial("tcp", target) })
+		f.pipe(conn, func(ctx context.Context) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", target)
+		})
 	})
 
 	return f, nil
@@ -169,8 +177,8 @@ func (c *Client) Dynamic(ctx context.Context, listen string) (*Forwarding, error
 			return
 		}
 
-		f.pipe(conn, func() (net.Conn, error) {
-			out, err := c.Dial("tcp", target)
+		f.pipe(conn, func(ctx context.Context) (net.Conn, error) {
+			out, err := c.DialContext(ctx, "tcp", target)
 			if err != nil {
 				conn.Write([]byte{5, 5, 0, 1, 0, 0, 0, 0, 0, 0})
 

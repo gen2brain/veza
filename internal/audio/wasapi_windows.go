@@ -1,7 +1,6 @@
 package audio
 
 import (
-	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -11,10 +10,7 @@ import (
 var backends = []backend{{"wasapi", openWASAPI}}
 
 type wasapiSink struct {
-	s       *wasapi.Stream
-	rate    int
-	ch      int
-	written atomic.Int64
+	s *wasapi.Stream
 }
 
 func openWASAPI(rate, ch int, latency time.Duration) (Sink, error) {
@@ -23,7 +19,7 @@ func openWASAPI(rate, ch int, latency time.Duration) (Sink, error) {
 		return nil, err
 	}
 
-	return &wasapiSink{s: s, rate: rate, ch: ch}, nil
+	return &wasapiSink{s: s}, nil
 }
 
 func (s *wasapiSink) Write(f []float32) error {
@@ -31,26 +27,9 @@ func (s *wasapiSink) Write(f []float32) error {
 		return nil
 	}
 
-	n, err := s.s.Write(unsafe.Slice((*byte)(unsafe.Pointer(&f[0])), 4*len(f)))
-	s.written.Add(int64(n / (4 * s.ch)))
+	_, err := s.s.Write(unsafe.Slice((*byte)(unsafe.Pointer(&f[0])), 4*len(f)))
 
 	return err
-}
-
-func (s *wasapiSink) Flush() error {
-	err := s.s.Stop()
-	s.written.Store(0)
-
-	return err
-}
-
-func (s *wasapiSink) Delay() time.Duration {
-	p, err := s.s.Position()
-	if err != nil {
-		return 0
-	}
-
-	return frames(max(int(s.written.Load()-int64(p)), 0), s.rate)
 }
 
 func (s *wasapiSink) Close() error {

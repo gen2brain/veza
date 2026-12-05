@@ -67,7 +67,11 @@ func ring(s *session) {
 		}
 	case "notify":
 		if !watching(s) {
-			notify(s.title, "The bell rang", nil, func(int) { reveal(s) })
+			notify(s.title, "The bell rang", nil, func(action int) {
+				if action >= 0 {
+					reveal(s)
+				}
+			})
 		}
 	}
 }

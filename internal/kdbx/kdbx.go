@@ -70,6 +70,14 @@ func Open(path, password, keyFile string) (*DB, error) {
 		return nil, fmt.Errorf("kdbx: %s: %w", path, err)
 	}
 
+	return load(path, file)
+}
+
+func load(path string, file *gokeepasslib.Database) (*DB, error) {
+	if file.Content == nil || file.Content.Root == nil {
+		return nil, fmt.Errorf("kdbx: %s has no entries tree", path)
+	}
+
 	if err := file.UnlockProtectedEntries(); err != nil {
 		return nil, fmt.Errorf("kdbx: %s: %w", path, err)
 	}
@@ -122,11 +130,6 @@ func (db *DB) walk(g *gokeepasslib.Group, path []string, bin string) {
 	for i := range g.Groups {
 		db.walk(&g.Groups[i], append(append([]string{}, path...), g.Groups[i].Name), bin)
 	}
-}
-
-// Entries returns every entry outside the recycle bin, in the order of the file.
-func (db *DB) Entries() []Entry {
-	return db.entries
 }
 
 // Entry returns the entry with the identifier.

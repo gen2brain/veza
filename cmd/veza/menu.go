@@ -114,7 +114,7 @@ func mainMenu() iup.Ihandle {
 		&command{title: "Previous tab", key: "Ctrl+PgUp", mac: "Ctrl+Alt+Left", run: func() { stepTab(-1) }, enabled: several},
 		iup.Submenu("Go to tab", iup.Menu(entries(goTo...)...)),
 		iup.Separator(),
-		&command{title: "Duplicate", key: "Ctrl+Shift+D", mac: "Ctrl+D", run: func() { duplicate(currentSession()) }, enabled: hasSession},
+		&command{title: "Duplicate", key: "Ctrl+Shift+D", mac: "Ctrl+D", run: func() { duplicate(currentSession()) }, enabled: duplicable},
 		&command{title: "Files", key: "Ctrl+Shift+E", mac: "Ctrl+E", run: func() { currentSession().files() }, enabled: func() bool {
 			s := currentSession()
 
@@ -132,13 +132,30 @@ func mainMenu() iup.Ihandle {
 		&command{title: "About veza", run: showAbout},
 	)...)
 
-	return iup.Menu(
-		iup.Submenu("&Connection", connection),
-		iup.Submenu("&Edit", edit),
-		iup.Submenu("&View", view),
-		iup.Submenu("&Session", session),
-		iup.Submenu("&Help", help),
+	menu := iup.Menu(
+		iup.Submenu("", connection).SetHandle("menu-connection"),
+		iup.Submenu("", edit).SetHandle("menu-edit"),
+		iup.Submenu("", view).SetHandle("menu-view"),
+		iup.Submenu("", session).SetHandle("menu-session"),
+		iup.Submenu("", help).SetHandle("menu-help"),
 	).SetHandle("mainmenu")
+
+	menuTitles()
+
+	return menu
+}
+
+func menuTitles() {
+	for _, title := range []string{"Connection", "Edit", "View", "Session", "Help"} {
+		shown := title
+		if settings.MenuKeys && runtime.GOOS != "darwin" {
+			shown = "&" + title
+		}
+
+		if ih := iup.GetHandle("menu-" + strings.ToLower(title)); ih != 0 {
+			ih.SetAttribute("TITLE", shown)
+		}
+	}
 }
 
 func quitEntry() any {
@@ -234,10 +251,18 @@ func stepTab(step int) {
 	}
 }
 
+func duplicable() bool {
+	s := currentSession()
+
+	return s != nil && (s.node != nil || s.local)
+}
+
 func duplicate(s *session) {
-	if s.node != nil {
+	switch {
+	case s == nil:
+	case s.node != nil:
 		connect(s.node)
-	} else {
+	case s.local:
 		openShell("Shell", "", nil)
 	}
 }

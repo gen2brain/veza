@@ -134,7 +134,7 @@ What they return and where they work:
   else, in the status bar.
 * `veza.notify{title = "...", body = "...", actions = {"Open", "Ignore"}}` returns the position of the button
   pressed, or `nil`.
-* `veza.ask` hides what is typed when `secret` is true, and returns the text, or `nil` when cancelled.
+* `veza.ask` hides what is typed when `secret` is true, and returns the text, or `nil` when canceled.
 * `veza.choose` returns the position and the item chosen, or `nil`.
 * `veza.var` returns `nil` for a variable that does not exist; `veza.save` returns the full path of the file.
 * `veza.every` needs at least 0.1 seconds and returns a timer; `timer.stop()` stops it.

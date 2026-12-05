@@ -31,11 +31,59 @@ type rdpTab struct {
 
 	client *rdp.Client
 	h264   h264Counts
+	queued []func(c *rdp.Client)
+	shot   rdpFacts
 }
 
-func (t *rdpTab) graphics(c *rdp.Client) string {
+type rdpFacts struct {
+	width, height int
+	pipeline      bool
+	missing       string
+	cert          string
+}
+
+func (t *rdpTab) later(f func(c *rdp.Client)) {
+	t.mu.Lock()
+	if t.client != nil {
+		t.queued = append(t.queued, f)
+	}
+	t.mu.Unlock()
+}
+
+func (t *rdpTab) runQueued(c *rdp.Client) {
+	t.mu.Lock()
+	queued := t.queued
+	t.queued = nil
+	t.mu.Unlock()
+
+	for _, f := range queued {
+		f(c)
+	}
+}
+
+func (t *rdpTab) snapshot(c *rdp.Client) {
+	w, h := c.DesktopSize()
+	shot := rdpFacts{width: w, height: h, pipeline: c.GFXActive(), cert: spaced(c.ServerCertFingerprint())}
+
+	if missing := c.GFXUnsupported(); len(missing) > 0 {
+		shot.missing = fmt.Sprint(missing)
+	}
+
+	t.mu.Lock()
+	t.shot = shot
+	t.mu.Unlock()
+}
+
+func (t *rdpTab) facts() (rdpFacts, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	return t.shot, t.client != nil
+}
+
+func (t *rdpTab) graphics(f rdpFacts) string {
 	switch frames, hardware := t.h264.frames.Load(), t.h264.hardware.Load(); {
-	case !c.GFXActive():
+	case !f.pipeline:
 		return "bitmaps"
 	case frames == 0:
 		return "pipeline"
@@ -247,35 +295,32 @@ func openRDP(n *store.Node) {
 	}
 	t.compose()
 	t.summary = func() string {
-		var text string
+		f, ok := t.facts()
+		if !ok {
+			return ""
+		}
 
-		t.input(func(c *rdp.Client) {
-			w, h := c.DesktopSize()
-			text = fmt.Sprintf("%d×%d, %s", w, h, t.graphics(c))
-		})
-
-		return text
+		return fmt.Sprintf("%d×%d, %s", f.width, f.height, t.graphics(f))
 	}
-	t.facts = func() [][2]string {
+	t.session.facts = func() [][2]string {
 		var rows [][2]string
 
-		t.input(func(c *rdp.Client) {
-			w, h := c.DesktopSize()
-			rows = append(rows, [2]string{"Desktop", fmt.Sprintf("%d x %d", w, h)}, [2]string{"Certificate", spaced(c.ServerCertFingerprint())})
+		if f, ok := t.facts(); ok {
+			rows = append(rows, [2]string{"Desktop", fmt.Sprintf("%d x %d", f.width, f.height)}, [2]string{"Certificate", f.cert})
 
 			switch frames := t.h264.frames.Load(); {
-			case c.GFXActive() && frames > 0:
+			case f.pipeline && frames > 0:
 				rows = append(rows, [2]string{"Graphics", fmt.Sprintf("pipeline, %d H.264 frames, %d in hardware", frames, t.h264.hardware.Load())})
-			case c.GFXActive():
+			case f.pipeline:
 				rows = append(rows, [2]string{"Graphics", "pipeline"})
 			default:
 				rows = append(rows, [2]string{"Graphics", "bitmaps"})
 			}
 
-			if missing := c.GFXUnsupported(); len(missing) > 0 {
-				rows = append(rows, [2]string{"Not decoded", fmt.Sprint(missing)})
+			if f.missing != "" {
+				rows = append(rows, [2]string{"Not decoded", f.missing})
 			}
-		})
+		}
 
 		if len(hops) > 0 {
 			rows = append(rows, [2]string{"Through", hops[len(hops)-1].Name})
@@ -283,8 +328,8 @@ func openRDP(n *store.Node) {
 
 		return rows
 	}
-	t.locked = resolved.ViewOnly == store.On
-	t.actions = append(t.shots(), action{"View only on or off", func() { t.locked = !t.locked }}, action{"Send Ctrl+Alt+Del", func() {
+	t.locked.Store(resolved.ViewOnly == store.On)
+	t.actions = append(t.shots(), action{"View only on or off", func() { t.locked.Store(!t.locked.Load()) }}, action{"Send Ctrl+Alt+Del", func() {
 		t.control(func(c *rdp.Client) {
 			c.KeyScancode(0x1D, true, false)
 			c.KeyScancode(0x38, true, false)
@@ -371,7 +416,7 @@ func openRDP(n *store.Node) {
 	t.onResize(func() {
 		go t.loop(ctx, reconnect, func() int { return t.run(ctx, n, hops, known, address, domain, userName) })
 	}, func(w, h int) {
-		t.input(func(c *rdp.Client) {
+		t.later(func(c *rdp.Client) {
 			if cw, ch := c.DesktopSize(); cw != w || ch != h {
 				c.Resize(uint16(w), uint16(h))
 			}
@@ -400,7 +445,7 @@ func (t *rdpTab) syncLocks() {
 }
 
 func (t *rdpTab) control(f func(c *rdp.Client)) {
-	if !t.locked {
+	if !t.locked.Load() {
 		t.input(f)
 	}
 }
@@ -416,11 +461,10 @@ func (t *rdpTab) input(f func(c *rdp.Client)) {
 }
 
 func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, known, address, domain, userName string) int {
-	size := askMain(func() [2]int {
-		w, h := t.wanted()
-
-		return [2]int{w, h}
-	})
+	size := t.size()
+	if size[0] == 0 {
+		return displayFailed
+	}
 
 	options := []rdp.Option{
 		rdp.WithDesktopSize(uint16(size[0]), uint16(size[1])),
@@ -488,9 +532,15 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 		}
 	}()
 
-	t.typeText = func(text string) error {
+	typeText := func(text string) error {
 		return lines(text, c.KeyUnicode, func() error { return c.PressKey(rdpKeys[iup.K_CR].code, false) })
 	}
+
+	t.mu.Lock()
+	t.typeText = typeText
+	t.mu.Unlock()
+
+	t.snapshot(c)
 
 	t.mu.Lock()
 	t.client = c
@@ -515,10 +565,12 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 		c.Close()
 	}()
 
+	shot := time.Now()
+
 	for ctx.Err() == nil {
 		if _, err := c.PumpFrame(rdpFrameWait); err != nil {
 			t.mu.Lock()
-			t.client = nil
+			t.client, t.queued = nil, nil
 			t.mu.Unlock()
 
 			if errors.Is(err, mcs.ErrDisconnected) {
@@ -533,6 +585,12 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 		}
 
 		t.present()
+		t.runQueued(c)
+
+		if time.Since(shot) >= time.Second {
+			t.snapshot(c)
+			shot = time.Now()
+		}
 	}
 
 	return displayEnded
@@ -593,7 +651,7 @@ func (t *rdpTab) paint(c *rdp.Client, rects []bitmap.Rect) {
 
 func (t *rdpTab) offer() {
 	if text, ok := t.copyIn(); ok {
-		t.input(func(c *rdp.Client) {
+		t.later(func(c *rdp.Client) {
 			if c.ClipboardReady() {
 				c.SetClipboard(text)
 			}

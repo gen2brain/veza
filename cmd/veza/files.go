@@ -187,19 +187,7 @@ func chooseFolder(title, directory string) string {
 	return iup.GetAttribute(dlg, "VALUE")
 }
 
-func newFilePane(title string, client *sshconn.Client, start string, closed func(), typeIn func(text string)) (*filePane, error) {
-	files, err := client.Files()
-	if err != nil {
-		return nil, err
-	}
-
-	dir := start
-	if dir == "" {
-		if dir, err = files.Getwd(); err != nil {
-			dir = "."
-		}
-	}
-
+func newFilePane(title string, files *sftp.Client, dir string, closed func(), typeIn func(text string)) *filePane {
 	ctx, stop := context.WithCancel(context.Background())
 	p := &filePane{files: files, stop: stop}
 
@@ -415,6 +403,14 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 			say("Choose what to download first.")
 
 			return
+		}
+
+		for _, e := range list {
+			if !sshconn.LocalName(e.Name()) {
+				say(fmt.Sprintf("%q cannot be saved under that name here.", e.Name()))
+
+				return
+			}
 		}
 
 		if len(list) > 1 {
@@ -858,7 +854,7 @@ func newFilePane(title string, client *sshconn.Client, start string, closed func
 	p.box = iup.Vbox(top, actionBar, table, progress, status).SetAttributes("NMARGIN=6x6, NGAP=6")
 	p.open(dir)
 
-	return p, nil
+	return p
 }
 
 func (t *streamTab) toggleFiles() {
@@ -876,7 +872,10 @@ func (t *streamTab) toggleFiles() {
 		split.SetAttribute("BARSIZE", 0)
 		split.SetAttribute("VALUE", 1000)
 		iup.Refresh(split)
-		iup.SetFocus(t.term)
+
+		if pos := position(t.session); pos >= 0 && pos == iup.GetHandle("tabs").GetInt("VALUEPOS") {
+			iup.SetFocus(t.term)
+		}
 	}
 
 	if t.pane != nil {
@@ -886,33 +885,64 @@ func (t *streamTab) toggleFiles() {
 	}
 
 	client := t.remote()
-	if client == nil {
+	if client == nil || !t.connected.Load() {
 		say("The session is not connected.")
 
 		return
 	}
 
-	pane, err := newFilePane(t.title, client, iup.GetAttribute(t.term, "CURRENTDIR"), closePane, func(text string) {
-		if t.typeIn != nil {
-			t.typeIn([]byte(text))
-			iup.SetFocus(t.term)
-		}
-	})
-	if err == nil && iup.GetAttribute(t.term, "CURRENTDIR") != "" {
-		pane.host, pane.pinned = iup.GetAttribute(t.term, "CURRENTHOST"), true
-	}
-
-	if err != nil {
-		iup.MessageError(iup.GetHandle("dlg"), "The host does not offer file transfer: "+err.Error())
-
+	if t.opening {
 		return
 	}
 
-	t.pane = pane
+	t.opening = true
+	start, host := iup.GetAttribute(t.term, "CURRENTDIR"), iup.GetAttribute(t.term, "CURRENTHOST")
 
-	iup.Append(t.holder, pane.box)
-	iup.Map(pane.box)
-	split.SetAttribute("BARSIZE", 5)
-	split.SetAttribute("VALUE", 600)
-	iup.Refresh(split)
+	go func() {
+		files, err := client.Files()
+
+		dir := start
+		if err == nil && dir == "" {
+			if dir, err = files.Getwd(); err != nil {
+				dir, err = ".", nil
+			}
+		}
+
+		onMain(func() {
+			t.opening = false
+
+			if err != nil {
+				if position(t.session) >= 0 && t.connected.Load() {
+					iup.MessageError(iup.GetHandle("dlg"), "The host does not offer file transfer: "+err.Error())
+				}
+
+				return
+			}
+
+			if t.pane != nil || position(t.session) < 0 || !t.connected.Load() || t.remote() != client {
+				files.Close()
+
+				return
+			}
+
+			pane := newFilePane(t.title, files, dir, closePane, func(text string) {
+				if t.typeIn != nil {
+					t.typeIn([]byte(text))
+					iup.SetFocus(t.term)
+				}
+			})
+
+			if start != "" {
+				pane.host, pane.pinned = host, true
+			}
+
+			t.pane = pane
+
+			iup.Append(t.holder, pane.box)
+			iup.Map(pane.box)
+			split.SetAttribute("BARSIZE", 5)
+			split.SetAttribute("VALUE", 600)
+			iup.Refresh(split)
+		})
+	}()
 }

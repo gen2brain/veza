@@ -12,6 +12,7 @@ import (
 const (
 	soundQueue   = 64
 	soundLatency = 150 * time.Millisecond
+	soundRetry   = 5 * time.Second
 )
 
 type player struct {
@@ -65,6 +66,7 @@ func (p *player) run() {
 		rate, ch int
 		buf      []float32
 		broken   bool
+		failed   time.Time
 	)
 
 	defer func() {
@@ -80,13 +82,17 @@ func (p *player) run() {
 				sink = nil
 			}
 
+			if broken && a.Rate == rate && a.Channels == ch && time.Since(failed) < soundRetry {
+				continue
+			}
+
 			opened, _, err := audio.Open(a.Rate, a.Channels, soundLatency)
 			if err != nil {
 				if !broken && p.failed != nil {
 					p.failed(err)
 				}
 
-				broken = true
+				broken, failed, rate, ch = true, time.Now(), a.Rate, a.Channels
 
 				continue
 			}

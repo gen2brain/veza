@@ -247,6 +247,12 @@ environments:
 	if _, err := Asbru(filepath.Join(dir, "bad.yml")); err == nil {
 		t.Error("damaged YAML was accepted")
 	}
+
+	write(t, dir, "empty.yml", "environments:\n  __PAC__ROOT__:\n")
+
+	if _, err := Asbru(filepath.Join(dir, "empty.yml")); err == nil {
+		t.Error("an empty connections tree was accepted")
+	}
 }
 
 func TestSSHConfig(t *testing.T) {
@@ -765,6 +771,11 @@ func TestMRemoteNGEdges(t *testing.T) {
 	write(t, dir, "dpapi.xml", root(`KeyProtection="Dpapi" Protected="`+seal("mR3m", "ThisIsNotProtected")+`"`, body))
 	write(t, dir, "unmarked.xml", root(``, body))
 	write(t, dir, "latin.xml", root(`Protected="`+seal("g", "ThisIsProtected")+`"`, body))
+	write(t, dir, "slow.xml", root(`KdfIterations="2147483647" Protected="`+seal("mR3m", "ThisIsNotProtected")+`"`, body))
+
+	if _, err := MRemoteNG(filepath.Join(dir, "slow.xml"), "", nil); err == nil {
+		t.Error("a file asking for 2^31 key derivation iterations was read")
+	}
 
 	for file, want := range map[string]int{"nokdf.xml": 1, "dpapi.xml": 0, "unmarked.xml": 0} {
 		kept := 0

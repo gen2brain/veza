@@ -51,25 +51,6 @@ func (s *pulseSink) Write(f []float32) error {
 	return err
 }
 
-func (s *pulseSink) Flush() error {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-
-	return s.p.Flush(ctx)
-}
-
-func (s *pulseSink) Delay() time.Duration {
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-
-	t, err := s.p.Timing(ctx)
-	if err != nil {
-		return 0
-	}
-
-	return t.Latency
-}
-
 func (s *pulseSink) Close() error {
 	err := s.p.Close()
 	s.c.Close()

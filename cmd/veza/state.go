@@ -71,15 +71,11 @@ func openIDs() []string {
 }
 
 func nodeByID(id string) *store.Node {
-	var found *store.Node
+	if n := connections.Find(id); n != nil && n.Kind == store.Connection {
+		return n
+	}
 
-	connections.Root.Walk(func(n *store.Node) {
-		if found == nil && n.Kind == store.Connection && n.ID == id {
-			found = n
-		}
-	})
-
-	return found
+	return nil
 }
 
 func windowSize() string {
@@ -110,7 +106,12 @@ func saveState() {
 	s := loadState()
 
 	if dlg := iup.GetHandle("dlg"); settings.RememberWindow && dlg.GetBool("VISIBLE") {
-		s.Window = currentWindow()
+		w := currentWindow()
+		if w.Maximized && s.Window.Width > 0 {
+			w.X, w.Y, w.Width, w.Height = s.Window.X, s.Window.Y, s.Window.Width, s.Window.Height
+		}
+
+		s.Window = w
 	}
 
 	s.Open = openIDs()

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gen2brain/iup-go/iup"
@@ -81,9 +82,7 @@ func (t *streamTab) scriptSession(tap *script.Tap) (*script.Session, func()) {
 				return errors.New("the session is not connected")
 			}
 
-			t.send(func(s stream) { s.Write(data) })
-
-			return nil
+			return t.sendWait(t.ctx, func(s stream) { s.Write(data) })
 		},
 		Secret: func(text string) (string, error) {
 			if t.fill == nil {
@@ -92,8 +91,16 @@ func (t *streamTab) scriptSession(tap *script.Tap) (*script.Session, func()) {
 
 			return t.fill(text)
 		},
-		Log:       func(text string) { t.print("\r\n\033[2m" + crlf(text) + "\033[0m\r\n") },
-		Close:     t.cancel,
+		Log: func(text string) { t.print("\r\n\033[2m" + crlf(text) + "\033[0m\r\n") },
+		Close: func() {
+			onMain(func() {
+				if position(t.session) >= 0 {
+					closeSession(t.session)
+				} else {
+					t.stop()
+				}
+			})
+		},
 		Reconnect: t.again,
 	}
 
@@ -366,6 +373,10 @@ func runOn(n *store.Node, name string) {
 
 	go func() {
 		defer cancel()
+		defer func() {
+			s.since.Store(0)
+			onMain(updateStatus)
+		}()
 
 		switch err := script.Run(ctx, name, string(source), host); {
 		case errors.Is(err, context.Canceled):
@@ -378,7 +389,7 @@ func runOn(n *store.Node, name string) {
 }
 
 var (
-	engine     *script.Engine
+	engine     atomic.Pointer[script.Engine]
 	stopEngine context.CancelFunc
 )
 
@@ -387,7 +398,8 @@ func loadEngine() {
 		stopEngine()
 	}
 
-	engine, stopEngine = nil, nil
+	engine.Store(nil)
+	stopEngine = nil
 
 	source, err := os.ReadFile(filepath.Join(scriptsDir, startupScript))
 	if err != nil {
@@ -410,18 +422,19 @@ func loadEngine() {
 		return
 	}
 
-	engine, stopEngine = e, cancel
+	engine.Store(e)
+	stopEngine = cancel
 }
 
 func (t *streamTab) fire(event string) {
-	if e := engine; e != nil && e.Has(event) {
+	if e := engine.Load(); e != nil && e.Has(event) {
 		s, release := t.scriptSession(nil)
 		e.Fire(event, s, release)
 	}
 }
 
 func (t *streamTab) hooks(ctx context.Context) {
-	e := engine
+	e := engine.Load()
 	if e == nil {
 		return
 	}
@@ -455,7 +468,7 @@ func (t *streamTab) hooks(ctx context.Context) {
 }
 
 func (t *streamTab) runAction(i int) {
-	if e := engine; e != nil {
+	if e := engine.Load(); e != nil {
 		s, release := t.scriptSession(nil)
 		e.Act(i, s, release)
 	}

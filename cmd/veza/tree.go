@@ -15,17 +15,40 @@ var (
 	treeNext  uintptr
 
 	treeFilter []string
+
+	treeCollapsed = map[*store.Node]bool{}
+	treeFiltered  bool
 )
 
 func fillTree() {
 	tree := iup.GetHandle("tree")
 	selected := selectedNode()
 
+	if !treeFiltered {
+		for n := range treeKeys {
+			if n.Kind == store.Group {
+				treeCollapsed[n] = iup.GetAttributeId(tree, "STATE", treeID(n)) == "COLLAPSED"
+			}
+		}
+	}
+
 	tree.SetAttribute("DELNODE0", "ALL")
 	clear(treeNodes)
 	clear(treeKeys)
 
 	addChildren(tree, connections.Root, -1)
+
+	treeFiltered = len(treeFilter) > 0
+
+	if !treeFiltered {
+		for n, collapsed := range treeCollapsed {
+			if id := treeID(n); collapsed && id >= 0 {
+				iup.SetAttributeId(tree, "STATE", id, "COLLAPSED")
+			} else if id < 0 {
+				delete(treeCollapsed, n)
+			}
+		}
+	}
 
 	if id := treeID(selected); id >= 0 {
 		tree.SetAttribute("VALUE", id)
@@ -392,6 +415,8 @@ func treeRenamed(_ iup.Ihandle, id int, title string) int {
 
 	if n.Favorite {
 		onMain(fillTree)
+	} else {
+		onMain(trayMenu)
 	}
 
 	return iup.DEFAULT

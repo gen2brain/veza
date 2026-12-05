@@ -36,7 +36,7 @@ func loadRecent() {
 }
 
 func remember(n *store.Node) {
-	if n == nil || n.Volatile || n.ID == "" {
+	if n == nil || n.Volatile || n.ID == "" || connections.Find(n.ID) == nil {
 		return
 	}
 

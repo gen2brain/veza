@@ -88,10 +88,6 @@ func TestResampleChunks(t *testing.T) {
 		n := min(2*(1+i%613), len(src)-i)
 		parts = r.process(parts, src[i:i+n])
 		i += n
-
-		if r.delay() < 0 {
-			t.Fatalf("negative delay %v", r.delay())
-		}
 	}
 
 	if len(parts) != len(whole) {
@@ -149,21 +145,12 @@ func TestDevice(t *testing.T) {
 			}
 		}
 
-		elapsed, delay := time.Since(start), s.Delay()
-		total := elapsed + delay
+		elapsed := time.Since(start)
 
-		t.Logf("%s %d Hz %d ch: wrote 3s in %v, delay %v", name, f.rate, f.ch, elapsed.Round(time.Millisecond), delay.Round(time.Millisecond))
+		t.Logf("%s %d Hz %d ch: wrote 3s in %v", name, f.rate, f.ch, elapsed.Round(time.Millisecond))
 
-		if total < 2950*time.Millisecond || total > 3150*time.Millisecond {
-			t.Errorf("%s %d Hz: write time plus delay %v, want 3s", name, f.rate, total)
-		}
-
-		if err := s.Flush(); err != nil {
-			t.Error(err)
-		}
-
-		if d := s.Delay(); d > 30*time.Millisecond {
-			t.Errorf("delay after flush %v", d)
+		if elapsed < 2700*time.Millisecond || elapsed > 3150*time.Millisecond {
+			t.Errorf("%s %d Hz: 3s written in %v", name, f.rate, elapsed)
 		}
 
 		s.Close()

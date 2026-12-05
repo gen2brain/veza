@@ -122,21 +122,6 @@ func (s *alsaSink) Write(f []float32) error {
 	return err
 }
 
-func (s *alsaSink) Flush() error {
-	s.conv.reset()
-
-	return s.pcm.Stop()
-}
-
-func (s *alsaSink) Delay() time.Duration {
-	n, err := s.pcm.Delay()
-	if err != nil || n < 0 {
-		n = 0
-	}
-
-	return frames(n, s.rate) + s.conv.delay()
-}
-
 func (s *alsaSink) Close() error {
 	return s.pcm.Close()
 }

@@ -108,7 +108,8 @@ func sameAsFFmpeg(t *testing.T, i int, pic *image.YCbCr, want []byte) {
 func TestAVCDecoder(t *testing.T) {
 	units, want := testUnits(t)
 
-	dec, _ := newAVC()
+	settings.HardwareVideo = false
+	dec, _ := newH264(new(h264Counts))()
 	defer dec.Close()
 
 	for i, unit := range units {
@@ -126,15 +127,20 @@ func TestAVCDecoder(t *testing.T) {
 }
 
 type fakeSlices struct {
-	begins, failAt int
-	opened         []hwdec.Config
+	begins, failAt  int
+	maps, mapFailAt int
+	opened          []hwdec.Config
 }
 
-type fakeSurface struct{}
+type fakeSurface struct{ f *fakeSlices }
 
 func (fakeSurface) Size() (int, int) { return testWidth, testHeight }
 
-func (fakeSurface) Map(dst *hwdec.Image) error {
+func (s fakeSurface) Map(dst *hwdec.Image) error {
+	if s.f.maps++; s.f.maps == s.f.mapFailAt {
+		return hwdec.ErrDevice
+	}
+
 	*dst = hwdec.Image{Width: testWidth, Height: testHeight, Depth: 8, Layout: 420, StrideY: testWidth, StrideC: testWidth / 2,
 		Y: make([]uint8, testWidth*testHeight), Cb: make([]uint8, testWidth*testHeight/4), Cr: make([]uint8, testWidth*testHeight/4)}
 
@@ -143,7 +149,7 @@ func (fakeSurface) Map(dst *hwdec.Image) error {
 
 func (fakeSurface) Release() {}
 
-func (f *fakeSlices) NewSurface() (hwdec.Surface, error) { return fakeSurface{}, nil }
+func (f *fakeSlices) NewSurface() (hwdec.Surface, error) { return fakeSurface{f}, nil }
 
 func (f *fakeSlices) BeginH264(*hwdec.H264Picture) error {
 	if f.begins++; f.begins == f.failAt {
@@ -165,8 +171,11 @@ func (f *fakeSlices) Close() error                       { return nil }
 func TestHardwareFallback(t *testing.T) {
 	units, want := testUnits(t)
 
-	for _, failAt := range []int{1, 3, len(units), len(units) + 3} {
+	for i, failAt := range []int{1, 3, len(units), len(units) + 3, 1, 3, len(units) + 3} {
 		fake := &fakeSlices{failAt: failAt}
+		if i >= 4 {
+			fake = &fakeSlices{mapFailAt: failAt}
+		}
 
 		saved := newSliceDecoder
 		newSliceDecoder = func(c hwdec.Config) (hwdec.SliceDecoder, error) {

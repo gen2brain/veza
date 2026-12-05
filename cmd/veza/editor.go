@@ -102,10 +102,6 @@ func editNode(n, parent *store.Node) bool {
 	forwardX11 := choice(n.ForwardX11, "Inherited ("+inherited.ForwardX11+")", store.On, "Forward X11", store.Off, "Do not forward")
 
 	how := inherited.Password
-	if how == store.Keyring {
-		how = "keyring"
-	}
-
 	if how == store.KeePass {
 		how = "KeePass"
 	}
@@ -208,25 +204,17 @@ func editNode(n, parent *store.Node) bool {
 	cluster.SetAttribute("CUEBANNER", inherited.Cluster)
 	cluster.SetAttribute("TIP", "Sessions with the same cluster name receive what is typed into any of them.")
 
-	or := func(value, fallback string) string {
-		if value != "" {
-			return value
-		}
-
-		return fallback
-	}
-
 	pairs := []string{}
 	for _, name := range schemeNames() {
 		pairs = append(pairs, name, name)
 	}
 
-	scheme := choice(n.Scheme, "Inherited ("+or(inherited.Scheme, or(settings.Scheme, schemeNames()[0]))+")", pairs...)
-	backspace := choice(n.Backspace, "Inherited ("+map[string]string{"del": "Delete", "bs": "Control+H"}[or(inherited.Backspace, settings.Backspace)]+")", "del", "Delete (0x7F)", "bs", "Control+H (0x08)")
+	scheme := choice(n.Scheme, "Inherited ("+cmp.Or(inherited.Scheme, cmp.Or(settings.Scheme, schemeNames()[0]))+")", pairs...)
+	backspace := choice(n.Backspace, "Inherited ("+map[string]string{"del": "Delete", "bs": "Control+H"}[cmp.Or(inherited.Backspace, settings.Backspace)]+")", "del", "Delete (0x7F)", "bs", "Control+H (0x08)")
 	backspace.list.SetAttribute("TIP", "Old devices often want Control+H; Ctrl+Backspace sends the other one.")
 
 	font := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.Font)
-	font.SetAttribute("CUEBANNER", or(inherited.Font, settings.Font))
+	font.SetAttribute("CUEBANNER", cmp.Or(inherited.Font, settings.Font))
 
 	domain := iup.Text().SetAttributes("VISIBLECOLUMNS=24, EXPAND=HORIZONTAL").SetAttribute("VALUE", n.Domain)
 	domain.SetAttribute("CUEBANNER", inherited.Domain)
@@ -352,6 +340,16 @@ func editNode(n, parent *store.Node) bool {
 			} else {
 				target.SetAttribute("VALUEPOS", 0)
 			}
+
+			hint := store.DefaultPort(effective)
+			if parent != nil {
+				hint = parent.ChildPort(effective)
+			}
+
+			port.SetAttribute("CUEBANNER", "")
+			if hint != 0 {
+				port.SetAttribute("CUEBANNER", hint)
+			}
 		}
 
 		adapt()
@@ -382,7 +380,7 @@ func editNode(n, parent *store.Node) bool {
 		).SetAttributes("GAP=10")},
 		{"Session", "What happens while it runs.", iup.Vbox(
 			frame("Session", "When it drops", reconnect.list, "Session log", logging.list, "Cluster", cluster),
-			frame("Terminal", "Colors", scheme.list, "Font", fontPicker(font, or(inherited.Font, settings.Font)), "Backspace sends", backspace.list),
+			frame("Terminal", "Colors", scheme.list, "Font", fontPicker(font, cmp.Or(inherited.Font, settings.Font)), "Backspace sends", backspace.list),
 			frame("Remote desktop", "Domain", domain, "Input", viewOnly.list, "Sound", sound.list),
 		).SetAttributes("GAP=10")},
 	}
@@ -434,15 +432,22 @@ func editNode(n, parent *store.Node) bool {
 		).SetAttributes("GAP=8")})
 	}
 
-	pages = append(pages, page{"Automation", "Typed answers and local commands.", iup.Vbox(
+	automation := iup.Vbox(
 		iup.Hbox(iup.Label("Expect"), helpButton(helpExpect), iup.Fill(), templateButton(rules)).SetAttributes("ALIGNMENT=ACENTER"),
 		rules,
 		hint(rulesHint),
 		noExpect,
 		frame("Local commands", "Run before", iup.Hbox(before, helpButton(helpCommands)).SetAttributes("ALIGNMENT=ACENTER, GAP=4"),
 			"", keep, "Seconds", wait, "Run after", after),
-		frame("Script", "Run when connected", iup.Hbox(onConnect, helpButton(helpLua)).SetAttributes("ALIGNMENT=ACENTER, GAP=4")),
-	).SetAttributes("GAP=8")})
+	).SetAttributes("GAP=8")
+
+	if !group {
+		iup.Append(automation, frame("Script", "Run when connected", iup.Hbox(onConnect, helpButton(helpLua)).SetAttributes("ALIGNMENT=ACENTER, GAP=4")))
+	} else {
+		iup.Destroy(onConnect)
+	}
+
+	pages = append(pages, page{"Automation", "Typed answers and local commands.", automation})
 
 	macrosHint := "One per line: name => text to type. They are in the menu of the session tab.\n" +
 		"The text takes the same variables as Expect; end it with \\c to leave out Enter."
@@ -570,8 +575,10 @@ func editNode(n, parent *store.Node) bool {
 		n.NoExpect = iup.GetAttribute(noExpect, "VALUE") == "ON"
 		n.Script = ""
 
-		if v := onConnect.GetInt("VALUE"); !group && v >= 2 && v-2 < len(scriptNames) {
-			n.Script = scriptNames[v-2]
+		if !group {
+			if v := onConnect.GetInt("VALUE"); v >= 2 && v-2 < len(scriptNames) {
+				n.Script = scriptNames[v-2]
+			}
 		}
 		n.Expect, _ = store.ParseExpect(iup.GetAttribute(rules, "VALUE"))
 		n.Before = strings.TrimSpace(iup.GetAttribute(before, "VALUE"))
@@ -600,6 +607,9 @@ func editNode(n, parent *store.Node) bool {
 				n.Password = was
 				iup.MessageError(iup.GetHandle("dlg"), keyringError(err))
 			}
+		case n.Password == store.Keyring && was != store.Keyring && missing != "":
+			n.Password = was
+			iup.MessageError(iup.GetHandle("dlg"), missing)
 		case n.Password == store.Keyring && was != store.Keyring:
 			n.Password = was
 			iup.MessageError(iup.GetHandle("dlg"), "Type the password to keep it in the keyring.")

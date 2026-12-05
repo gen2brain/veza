@@ -86,7 +86,7 @@ func connect(n *store.Node) {
 
 	remember(n)
 
-	e := engine
+	e := engine.Load()
 	if e == nil || !e.Has("before_connect") {
 		openNode(n)
 
@@ -391,6 +391,7 @@ func closeSession(s *session) {
 		s.close()
 	}
 
+	dropFind(s.view)
 	iup.Destroy(s.view)
 	iup.Refresh(iup.GetHandle("dlg"))
 	updateStatus()
@@ -407,7 +408,12 @@ func mayClose(s *session) bool {
 		return true
 	}
 
-	return iup.Alarm(appName, fmt.Sprintf("Close %s? Its session is still connected.", short(s.title)), "Close", "Cancel", "") == 1
+	still := "Its session is still connected."
+	if s.local {
+		still = "Its shell is still running."
+	}
+
+	return iup.Alarm(appName, fmt.Sprintf("Close %s? %s", short(s.title), still), "Close", "Cancel", "") == 1
 }
 
 func closeAsked(s *session) {
@@ -425,6 +431,7 @@ func tabClosed(_ iup.Ihandle, pos int) int {
 		s.close()
 	}
 
+	dropFind(sessions[pos].view)
 	sessions = append(sessions[:pos], sessions[pos+1:]...)
 	updateStatus()
 
@@ -577,13 +584,13 @@ func sessionEntries(s *session) []iup.Ihandle {
 		entries = append(entries, iup.Submenu("Run script", iup.Menu(list...)))
 	}
 
-	if act := s.act; engine != nil && (act != nil || s.scripted != nil) {
+	if act := s.act; engine.Load() != nil && (act != nil || s.scripted != nil) {
 		if act == nil {
-			e := engine
+			e := engine.Load()
 			act = func(i int) { e.Act(i, s.scripted(context.Background()), nil) }
 		}
 
-		for i, title := range engine.Actions() {
+		for i, title := range engine.Load().Actions() {
 			entries = append(entries, item(title, func() { act(i) }))
 		}
 	}
@@ -592,8 +599,11 @@ func sessionEntries(s *session) []iup.Ihandle {
 		entries = append(entries, item(withKey("Files"), s.files))
 	}
 
-	entries = append(entries, item(withKey("Duplicate"), func() { duplicate(s) }), item(withKey("Details"), func() { showDetails(s) }),
-		item(withKey("Close"), func() { closeAsked(s) }))
+	if s.node != nil || s.local {
+		entries = append(entries, item(withKey("Duplicate"), func() { duplicate(s) }))
+	}
+
+	entries = append(entries, item(withKey("Details"), func() { showDetails(s) }), item(withKey("Close"), func() { closeAsked(s) }))
 
 	return entries
 }

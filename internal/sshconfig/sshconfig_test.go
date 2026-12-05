@@ -3,6 +3,7 @@ package sshconfig
 import (
 	"crypto/sha1"
 	"encoding/hex"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -51,7 +52,7 @@ Host *
 `
 
 func TestLookup(t *testing.T) {
-	c, err := Parse(strings.NewReader(sample), "/nowhere", "/home/me", "me")
+	c, err := parseText(strings.NewReader(sample), "/nowhere", "/home/me", "me")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +191,7 @@ func TestIncludeAndErrors(t *testing.T) {
 		"criterion": "Match weather sunny\n",
 		"pattern":   "Match host\n",
 	} {
-		if _, err := Parse(strings.NewReader(text), dir, "/h", "u"); err == nil {
+		if _, err := parseText(strings.NewReader(text), dir, "/h", "u"); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -200,7 +201,7 @@ func TestOpenSSHRules(t *testing.T) {
 	parse := func(text string) *Config {
 		t.Helper()
 
-		c, err := Parse(strings.NewReader(text), "/nowhere", "/home/me", "me")
+		c, err := parseText(strings.NewReader(text), "/nowhere", "/home/me", "me")
 		if err != nil {
 			t.Fatalf("%q: %v", text, err)
 		}
@@ -282,7 +283,7 @@ func TestOpenSSHRules(t *testing.T) {
 func TestExpandTokens(t *testing.T) {
 	t.Setenv("VEZA_KEYS", "/keys")
 
-	c, err := Parse(strings.NewReader("Host t\n    HostName H.Example\n    User u\n    Port 2300\n    ProxyJump j1\n    HostKeyAlias alias\n"), "/nowhere", "/home/me", "me")
+	c, err := parseText(strings.NewReader("Host t\n    HostName H.Example\n    User u\n    Port 2300\n    ProxyJump j1\n    HostKeyAlias alias\n"), "/nowhere", "/home/me", "me")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,4 +317,10 @@ func TestExpandTokens(t *testing.T) {
 	if got := c.Expand("~/x %z ${unclosed", o); got != "/home/me/x %z ${unclosed" {
 		t.Errorf("unknown token and unclosed variable: %q", got)
 	}
+}
+
+func parseText(r io.Reader, dir, home, userName string) (*Config, error) {
+	c := &Config{home: home, user: userName}
+
+	return c, c.parse(r, "input", dir, nil, 0)
 }

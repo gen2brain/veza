@@ -22,6 +22,7 @@ const (
 	mrngDefault       = "mR3m"
 	mrngNotProtected  = "ThisIsNotProtected"
 	mrngMinIterations = 1000
+	mrngMaxIterations = 1000000
 )
 
 // ErrMasterPassword is returned by MRemoteNG when the file needs a master password that was not given or is wrong.
@@ -176,6 +177,10 @@ func MRemoteNG(path, password string, keep func(id, password string)) ([]*store.
 	iterations, _ := strconv.Atoi(root.attr("KdfIterations"))
 	if iterations < mrngMinIterations {
 		iterations = mrngMinIterations
+	}
+
+	if iterations > mrngMaxIterations {
+		return nil, fmt.Errorf("importer: %d key derivation iterations are more than mRemoteNG uses", iterations)
 	}
 
 	c := mrngCrypto{

@@ -99,10 +99,10 @@ func addTray() {
 
 		switch button {
 		case 1:
-			if iup.GetHandle("dlg").GetAttribute("HIDETASKBAR") == "YES" {
-				showWindow()
-			} else {
+			if dlg := iup.GetHandle("dlg"); dlg.GetInt("VISIBLE") == 1 && dlg.GetInt("MINIMIZED") != 1 {
 				hideWindow()
+			} else {
+				showWindow()
 			}
 		case 3:
 			if menu := iup.GetHandle("traymenu"); menu != 0 && tray.GetAttribute("MENU") == "" {

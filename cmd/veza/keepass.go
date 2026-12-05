@@ -41,9 +41,6 @@ func askFromSession(label string) (string, bool) {
 }
 
 func keepassDB(ask asker) (*kdbx.DB, error) {
-	keepass.mu.Lock()
-	defer keepass.mu.Unlock()
-
 	file, key := settings.KeePassFile, settings.KeePassKey
 	if file == "" {
 		return nil, errors.New("No KeePass database is set in the preferences.")
@@ -54,19 +51,33 @@ func keepassDB(ask asker) (*kdbx.DB, error) {
 		return nil, err
 	}
 
-	if keepass.db != nil && keepass.file == file && keepass.key == key {
-		if keepass.stamp.Equal(info.ModTime()) {
-			return keepass.db, nil
-		}
+	keepass.mu.Lock()
+	db, known, password := keepass.db, keepass.db != nil && keepass.file == file && keepass.key == key, keepass.password
+	fresh := known && keepass.stamp.Equal(info.ModTime())
+	keepass.mu.Unlock()
 
-		if db, err := kdbx.Open(file, keepass.password, key); err == nil {
-			keepass.db, keepass.stamp = db, info.ModTime()
+	if fresh {
+		return db, nil
+	}
+
+	keep := func(db *kdbx.DB, password string) {
+		keepass.mu.Lock()
+		keepass.db, keepass.file, keepass.key, keepass.stamp, keepass.password = db, file, key, info.ModTime(), password
+		keepass.mu.Unlock()
+	}
+
+	if known {
+		if db, err := kdbx.Open(file, password, key); err == nil {
+			keep(db, password)
 
 			return db, nil
 		}
 	}
 
+	keepass.mu.Lock()
 	keepass.db = nil
+	keepass.mu.Unlock()
+
 	label := "Master password of " + filepath.Base(file)
 
 	for range keepassTries {
@@ -86,7 +97,7 @@ func keepassDB(ask asker) (*kdbx.DB, error) {
 			return nil, err
 		}
 
-		keepass.db, keepass.file, keepass.key, keepass.stamp, keepass.password = db, file, key, info.ModTime(), password
+		keep(db, password)
 
 		return db, nil
 	}

@@ -47,6 +47,8 @@ type Prefs struct {
 	TabTitle string `json:"tab_title"`
 	// Notify shows desktop notifications about sessions that are not in view.
 	Notify bool `json:"notify"`
+	// MenuKeys lets Alt and a letter open the menus.
+	MenuKeys bool `json:"menu_keys"`
 	// RestoreTabs opens the connections that were open when the application was last closed.
 	RestoreTabs bool `json:"restore_tabs"`
 	// ConfirmTabClose asks before closing a tab whose session is connected.
@@ -141,10 +143,6 @@ func Default() Prefs {
 	}
 }
 
-func member(list []string, v string) bool {
-	return slices.Contains(list, v)
-}
-
 // Normalize replaces values that are out of range with the defaults.
 func (p *Prefs) Normalize() {
 	d := Default()
@@ -153,19 +151,19 @@ func (p *Prefs) Normalize() {
 		p.TabTitle = d.TabTitle
 	}
 
-	if !member(Appearances, p.Appearance) {
+	if !slices.Contains(Appearances, p.Appearance) {
 		p.Appearance = d.Appearance
 	}
 
-	if !member(StartPages, p.StartPage) {
+	if !slices.Contains(StartPages, p.StartPage) {
 		p.StartPage = d.StartPage
 	}
 
-	if !member(Cursors, p.Cursor) {
+	if !slices.Contains(Cursors, p.Cursor) {
 		p.Cursor = d.Cursor
 	}
 
-	if !member(Backspaces, p.Backspace) {
+	if !slices.Contains(Backspaces, p.Backspace) {
 		p.Backspace = d.Backspace
 	}
 
@@ -181,11 +179,11 @@ func (p *Prefs) Normalize() {
 		p.Keepalive = d.Keepalive
 	}
 
-	if !member(Bells, p.Bell) {
+	if !slices.Contains(Bells, p.Bell) {
 		p.Bell = d.Bell
 	}
 
-	if !member(QuickProtocols, p.QuickProtocol) {
+	if !slices.Contains(QuickProtocols, p.QuickProtocol) {
 		p.QuickProtocol = d.QuickProtocol
 	}
 }

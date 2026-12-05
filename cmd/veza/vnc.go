@@ -99,7 +99,7 @@ func openVNC(n *store.Node) {
 
 	t := &vncTab{display: newDisplay(n.Name, "Connecting to "+address+"..."), cancel: cancel}
 	t.close = cancel
-	t.locked = resolved.ViewOnly == store.On
+	t.locked.Store(resolved.ViewOnly == store.On)
 	t.node = n
 	t.lookup = variables(n, resolved.Host, resolved.Port, userName, false)
 
@@ -127,7 +127,7 @@ func openVNC(n *store.Node) {
 
 		return rows
 	}
-	t.actions = append(t.shots(), action{"View only on or off", func() { t.locked = !t.locked }})
+	t.actions = append(t.shots(), action{"View only on or off", func() { t.locked.Store(!t.locked.Load()) }})
 	canvas := t.canvas
 
 	canvas.SetCallback("MOTION_CB", iup.MotionFunc(func(_ iup.Ihandle, x, y int, _ string) int {
@@ -222,7 +222,7 @@ func openVNC(n *store.Node) {
 }
 
 func (t *vncTab) control(f func(c *rfb.Conn)) {
-	if !t.locked {
+	if !t.locked.Load() {
 		t.input(f)
 	}
 }
@@ -292,7 +292,7 @@ func (t *vncTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 	t.prove(true)
 	t.keep.proven()
 
-	t.typeText = func(text string) error {
+	typeText := func(text string) error {
 		press := func(sym uint32) error {
 			if err := c.Key(sym, true); err != nil {
 				return err
@@ -309,6 +309,10 @@ func (t *vncTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 			return press(0x01000000 | uint32(r))
 		}, func() error { return press(0xFF0D) })
 	}
+
+	t.mu.Lock()
+	t.typeText = typeText
+	t.mu.Unlock()
 
 	done := make(chan struct{})
 	defer close(done)
@@ -364,17 +368,13 @@ func (t *vncTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 			if !fitted {
 				fitted = true
 
-				if size := askMain(func() [2]int {
-					w, h := t.wanted()
-
-					return [2]int{w, h}
-				}); size[0] > 1 && size[1] > 1 {
+				if size := t.size(); size[0] > 1 && size[1] > 1 {
 					c.SetSize(size[0], size[1])
 				}
 			}
 		case rfb.ResizeEvent:
 			t.mark(image.Rect(0, 0, ev.Width, ev.Height))
-			onMain(func() { iup.Update(t.canvas) })
+			t.onCanvas(func() { iup.Update(t.canvas) })
 		case rfb.CursorEvent:
 			rgba := make([]byte, len(ev.Pix))
 			for i := 0; i+3 < len(rgba); i += 4 {

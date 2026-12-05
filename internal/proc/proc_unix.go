@@ -1,6 +1,6 @@
 //go:build !windows
 
-package main
+package proc
 
 import (
 	"os/exec"
@@ -8,14 +8,21 @@ import (
 	"time"
 )
 
-const killWait = 3 * time.Second
+const (
+	shell = "/bin/sh"
+	flag  = "-c"
+)
 
-func ownGroup(cmd *exec.Cmd) {
+func group(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.WaitDelay = killWait
 	cmd.Cancel = func() error {
 		pid := cmd.Process.Pid
-		time.AfterFunc(killWait, func() { _ = syscall.Kill(-pid, syscall.SIGKILL) })
+
+		time.AfterFunc(killWait, func() {
+			if syscall.Kill(-pid, 0) == nil {
+				syscall.Kill(-pid, syscall.SIGKILL)
+			}
+		})
 
 		return syscall.Kill(-pid, syscall.SIGTERM)
 	}

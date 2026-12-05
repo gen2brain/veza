@@ -32,19 +32,6 @@ func (s *coreAudioSink) Write(f []float32) error {
 	return err
 }
 
-func (s *coreAudioSink) Flush() error {
-	return s.s.Stop()
-}
-
-func (s *coreAudioSink) Delay() time.Duration {
-	d, err := s.s.Latency()
-	if err != nil {
-		return 0
-	}
-
-	return d
-}
-
 func (s *coreAudioSink) Close() error {
 	return s.s.Close()
 }

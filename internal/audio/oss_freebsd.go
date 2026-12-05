@@ -82,21 +82,6 @@ func (s *ossSink) Write(f []float32) error {
 	return nil
 }
 
-func (s *ossSink) Flush() error {
-	s.conv.reset()
-
-	return s.a.Reset()
-}
-
-func (s *ossSink) Delay() time.Duration {
-	n, err := s.a.Delay()
-	if err != nil || n < 0 {
-		n = 0
-	}
-
-	return frames(n/(2*s.ch), s.rate) + s.conv.delay()
-}
-
 func (s *ossSink) Close() error {
 	return s.a.Close()
 }

@@ -2,13 +2,15 @@ package sshconn
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net"
 	"os/exec"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/gen2brain/veza/internal/proc"
 )
 
 const stderrLimit = 4 << 10
@@ -45,6 +47,7 @@ func (t *tail) String() string {
 
 type commandConn struct {
 	cmd    *exec.Cmd
+	stop   context.CancelFunc
 	in     io.WriteCloser
 	out    io.ReadCloser
 	stderr *tail
@@ -53,28 +56,29 @@ type commandConn struct {
 }
 
 func proxyConn(command, address string) (*commandConn, error) {
-	shell, flag := "/bin/sh", "-c"
-	if runtime.GOOS == "windows" {
-		shell, flag = "cmd", "/C"
-	}
-
-	cmd := exec.Command(shell, flag, command)
-	processGroup(cmd)
+	ctx, cancel := context.WithCancel(context.Background())
+	cmd := proc.Shell(ctx, command)
 
 	in, err := cmd.StdinPipe()
 	if err != nil {
+		cancel()
+
 		return nil, err
 	}
 
 	out, err := cmd.StdoutPipe()
 	if err != nil {
+		cancel()
+
 		return nil, err
 	}
 
-	c := &commandConn{cmd: cmd, in: in, out: out, stderr: &tail{}, addr: commandAddr(address)}
+	c := &commandConn{cmd: cmd, stop: cancel, in: in, out: out, stderr: &tail{}, addr: commandAddr(address)}
 	cmd.Stderr = c.stderr
 
 	if err := cmd.Start(); err != nil {
+		cancel()
+
 		return nil, err
 	}
 
@@ -88,7 +92,7 @@ func (c *commandConn) Write(p []byte) (int, error) { return c.in.Write(p) }
 func (c *commandConn) Close() error {
 	c.once.Do(func() {
 		c.in.Close()
-		stopGroup(c.cmd)
+		c.stop()
 		c.cmd.Wait()
 	})
 

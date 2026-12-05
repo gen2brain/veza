@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,19 +12,12 @@ import (
 	"time"
 
 	"github.com/gen2brain/veza/internal/expect"
+	"github.com/gen2brain/veza/internal/proc"
 	"github.com/gen2brain/veza/internal/store"
 	"github.com/gen2brain/veza/internal/subst"
 )
 
 const commandLimit = 10 * time.Second
-
-func shell(ctx context.Context, command string) *exec.Cmd {
-	if runtime.GOOS == "windows" {
-		return exec.CommandContext(ctx, "cmd", "/c", command)
-	}
-
-	return exec.CommandContext(ctx, "sh", "-c", command)
-}
 
 func variables(n *store.Node, host string, port int, userName string, background bool) subst.Lookup {
 	ask := askText
@@ -98,7 +89,7 @@ func variables(n *store.Node, host string, port int, userName string, background
 			ctx, cancel := context.WithTimeout(context.Background(), commandLimit)
 			defer cancel()
 
-			out, err := shell(ctx, argument).Output()
+			out, err := proc.Shell(ctx, argument).Output()
 			if err != nil {
 				return "", true, err
 			}
@@ -115,6 +106,7 @@ type automation struct {
 	fill   func(text string) (string, error)
 	before string
 	after  string
+	shown  [2]string
 	keep   bool
 	wait   time.Duration
 }
@@ -174,8 +166,7 @@ func (a automation) runBefore(ctx context.Context, out *output) (stop func(), er
 		}
 		defer cancel()
 
-		cmd := shell(run, a.before)
-		ownGroup(cmd)
+		cmd := proc.Shell(run, a.before)
 		cmd.Stdout, cmd.Stderr = out, out
 
 		err := cmd.Run()
@@ -194,8 +185,7 @@ func (a automation) runBefore(ctx context.Context, out *output) (stop func(), er
 
 	run, cancel := context.WithCancel(ctx)
 
-	cmd := shell(run, a.before)
-	ownGroup(cmd)
+	cmd := proc.Shell(run, a.before)
 	cmd.Stdout, cmd.Stderr = out, out
 
 	if err := cmd.Start(); err != nil {
@@ -252,6 +242,8 @@ func automate(n *store.Node, host string, port int, userName string) (automation
 	)
 
 	rules, before, after := n.Automation()
+	a.shown = [2]string{strings.TrimSpace(before), strings.TrimSpace(after)}
+
 	if rules == nil {
 		rules, _ = store.ParseExpect(settings.Expect)
 	}
@@ -293,15 +285,14 @@ next:
 	return append(out, own...)
 }
 
-func runLocal(ctx context.Context, t *streamTab, what, command string) error {
+func runLocal(ctx context.Context, t *streamTab, what, command, shown string) error {
 	if strings.TrimSpace(command) == "" {
 		return nil
 	}
 
-	t.print(fmt.Sprintf("\033[2m%s: %s\033[0m\r\n", what, command))
+	t.print(fmt.Sprintf("\033[2m%s: %s\033[0m\r\n", what, shown))
 
-	cmd := shell(ctx, command)
-	ownGroup(cmd)
+	cmd := proc.Shell(ctx, command)
 
 	out, err := cmd.CombinedOutput()
 	if len(out) > 0 {

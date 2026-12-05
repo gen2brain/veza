@@ -6,13 +6,30 @@ import (
 	"github.com/gen2brain/iup-go/iup"
 )
 
-var findDialog iup.Ihandle
+var findDialog, findTerm iup.Ihandle
+
+func dropFind(view iup.Ihandle) {
+	if findDialog == 0 {
+		return
+	}
+
+	for ih := findTerm; ih != 0; ih = iup.GetParent(ih) {
+		if ih == view {
+			iup.Destroy(findDialog)
+			findDialog, findTerm = 0, 0
+
+			return
+		}
+	}
+}
 
 func showFind(term iup.Ihandle) {
 	if findDialog != 0 {
 		iup.Destroy(findDialog)
 		findDialog = 0
 	}
+
+	findTerm = term
 
 	text := iup.Text().SetAttributes("VISIBLECOLUMNS=20, EXPAND=HORIZONTAL").SetAttribute("CUEBANNER", "Text to find")
 	text.SetAttribute("VALUE", iup.GetAttribute(term, "SELECTEDTEXT"))

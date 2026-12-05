@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/gen2brain/iup-go/iup"
@@ -135,11 +136,13 @@ func main() {
 		return iup.CLOSE
 	}))
 
-	if settings.StartPage == "shell" {
+	state := loadState()
+	reopens := len(start) > 0 || settings.RestoreTabs && slices.ContainsFunc(state.Open, func(id string) bool { return nodeByID(id) != nil })
+
+	if !reopens && settings.StartPage == "shell" {
 		openShell("Shell", "", nil)
 	}
 
-	state := loadState()
 	hidden := atLogin && settings.StartHidden && settings.Tray
 	showMain(dlg, state, hidden)
 
@@ -169,7 +172,7 @@ func main() {
 		}
 	}
 
-	if len(sessions) == 0 && settings.StartPage == "welcome" {
+	if !reopens && len(sessions) == 0 && settings.StartPage == "welcome" {
 		openWelcome()
 	}
 

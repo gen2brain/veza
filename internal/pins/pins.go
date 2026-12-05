@@ -34,6 +34,10 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 
+	if s.hosts == nil {
+		s.hosts = map[string]string{}
+	}
+
 	return s, nil
 }
 

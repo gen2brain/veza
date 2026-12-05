@@ -262,13 +262,7 @@ func (c *Conn) Read(p []byte) (int, error) {
 				return n, nil
 			}
 
-			if !errors.Is(err, io.EOF) {
-				c.mu.Lock()
-				c.lost = true
-				c.mu.Unlock()
-			}
-
-			return 0, err
+			return 0, c.failed(err)
 		}
 
 		if b == iac {
@@ -283,6 +277,8 @@ func (c *Conn) Read(p []byte) (int, error) {
 			}
 
 			if err := c.command(); err != nil {
+				c.failed(err)
+
 				if n > 0 {
 					return n, nil
 				}
@@ -348,6 +344,16 @@ func (c *Conn) Dropped() bool {
 	defer c.mu.Unlock()
 
 	return c.lost
+}
+
+func (c *Conn) failed(err error) error {
+	if !errors.Is(err, io.EOF) {
+		c.mu.Lock()
+		c.lost = true
+		c.mu.Unlock()
+	}
+
+	return err
 }
 
 // Close ends the session.

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,6 +24,18 @@ type page struct {
 	name    string
 	summary string
 	body    iup.Ihandle
+}
+
+func windowRows(appearance, rememberWindow, menuKeys, tabTitle iup.Ihandle) []any {
+	rows := []any{"Appearance", appearance, "Remember the size and place", rememberWindow}
+
+	if runtime.GOOS != "darwin" {
+		rows = append(rows, "Alt and a letter open the menus", menuKeys)
+	} else {
+		iup.Destroy(menuKeys)
+	}
+
+	return append(rows, "Tab title", tabTitle)
 }
 
 func settingsPath() string {
@@ -233,6 +246,8 @@ func showSettings() {
 	confirmTab := toggle(settings.ConfirmTabClose)
 	rememberWindow := toggle(settings.RememberWindow)
 	rememberWindow.SetAttribute("TIP", "The size and place of the window and the width of the connection list are kept between runs")
+	menuKeys := toggle(settings.MenuKeys)
+	menuKeys.SetAttribute("TIP", "Alt+C, Alt+E, Alt+V, Alt+S and Alt+H then open the menus instead of reaching the terminal")
 	quickProtocol := labeled([]string{"SSH", "Telnet", "RDP", "VNC"}, prefs.QuickProtocols, settings.QuickProtocol)
 	quickProtocol.SetAttribute("TIP", "What user@host in the quick connect field opens; rdp://, vnc://, telnet:// or ssh:// in front choose another")
 	bell := labeled([]string{"Nothing", "A short sound", "A mark on the tab", "A desktop notification"}, prefs.Bells, settings.Bell)
@@ -348,7 +363,7 @@ func showSettings() {
 
 	pages := []page{
 		{"General", "How the application starts and looks.", iup.Vbox(
-			frame("Window", "Appearance", appearance, "Remember the size and place", rememberWindow, "Tab title", tabTitle),
+			frame("Window", windowRows(appearance, rememberWindow, menuKeys, tabTitle)...),
 			frame("Notification area", "Show an icon", trayIcon, "Keep running when the window is closed", closeToTray, "Desktop notifications", notifySessions),
 		).SetAttributes("GAP=10")},
 		{"Sessions", "Opening and closing tabs.", iup.Vbox(
@@ -421,14 +436,9 @@ func showSettings() {
 		next.Notify = isOn(notifySessions)
 		next.RestoreTabs = isOn(restoreTabs)
 		next.StartHidden = isOn(startHidden)
-
-		if on := isOn(atLogin); on != autostartEnabled() {
-			if err := setAutostart(on); err != nil {
-				iup.MessageError(iup.GetDialog(atLogin), "Start at login was not changed: "+err.Error())
-			}
-		}
 		next.ConfirmTabClose = isOn(confirmTab)
 		next.RememberWindow = isOn(rememberWindow)
+		next.MenuKeys = isOn(menuKeys)
 		next.QuickProtocol = picked(quickProtocol, prefs.QuickProtocols)
 		next.Bell = picked(bell, prefs.Bells)
 		next.HardwareVideo = isOn(hardwareVideo)
@@ -486,6 +496,12 @@ func showSettings() {
 
 		next.Normalize()
 
+		if on := isOn(atLogin); on != autostartEnabled() {
+			if err := setAutostart(on); err != nil {
+				iup.MessageError(iup.GetDialog(atLogin), "Start at login was not changed: "+err.Error())
+			}
+		}
+
 		settings = next
 		saved = true
 
@@ -513,9 +529,10 @@ func showSettings() {
 	}
 
 	loadEngine()
+	menuTitles()
 
 	for _, s := range sessions {
-		if s.name != "" {
+		if s.name != "" && !s.page {
 			s.compose()
 			retitle(s)
 		}

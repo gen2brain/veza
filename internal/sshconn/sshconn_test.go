@@ -14,6 +14,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -34,6 +35,7 @@ type server struct {
 	userKey  ssh.PublicKey
 	requests atomic.Int32
 	legacy   atomic.Bool
+	mute     atomic.Bool
 
 	mu        sync.Mutex
 	started   []string
@@ -161,7 +163,7 @@ func (s *server) serve(conn net.Conn) {
 				continue
 			}
 
-			if r.WantReply {
+			if r.WantReply && !s.mute.Load() {
 				r.Reply(true, nil)
 			}
 		}
@@ -169,6 +171,10 @@ func (s *server) serve(conn net.Conn) {
 
 	for ch := range chans {
 		if ch.ChannelType() == "direct-tcpip" {
+			if s.mute.Load() {
+				continue
+			}
+
 			go s.forward(ch)
 
 			continue
@@ -637,9 +643,19 @@ func TestKeyFile(t *testing.T) {
 	}
 
 	cfg.Keys = []string{filepath.Join(dir, "missing")}
-	if c, err := Dial(ctx, cfg); err == nil {
+	if c, err := Dial(ctx, cfg); err == nil || !errors.Is(err, os.ErrNotExist) {
+		if c != nil {
+			c.Close()
+		}
+
+		t.Errorf("a missing key file: %v", err)
+	}
+
+	cfg.Keys = []string{filepath.Join(dir, "missing"), filepath.Join(dir, "plain")}
+	if c, err := Dial(ctx, cfg); err != nil {
+		t.Errorf("a missing key file before a good one: %v", err)
+	} else {
 		c.Close()
-		t.Error("connected with a missing key file")
 	}
 }
 
@@ -763,6 +779,19 @@ func TestCancelAndKeepalive(t *testing.T) {
 	if err := c.Keepalive(context.Background(), 20*time.Millisecond); err == nil {
 		t.Error("keepalive on a closed connection gave no error")
 	}
+
+	c = dial(t, live)
+	s.mute.Store(true)
+	defer s.mute.Store(false)
+
+	start = time.Now()
+	if err := c.Keepalive(context.Background(), 50*time.Millisecond); err == nil || time.Since(start) > 2*time.Second {
+		t.Errorf("unanswered keepalives: %v after %v", err, time.Since(start))
+	}
+
+	if _, _, err := c.SendRequest("ping", true, nil); err == nil {
+		t.Error("the connection stayed open after unanswered keepalives")
+	}
 }
 
 func TestVia(t *testing.T) {
@@ -881,6 +910,41 @@ func roundTrip(t *testing.T, conn net.Conn, word string) {
 	line, err := bufio.NewReader(conn).ReadString('\n')
 	if err != nil || line != "echo "+word+"\n" {
 		t.Fatalf("%s: %q, %v", word, line, err)
+	}
+}
+
+func TestForwardingClose(t *testing.T) {
+	s := startServer(t, nil)
+	cfg, _, _ := s.config2(t)
+	cfg.Password = func() (string, error) { return "secret", nil }
+	c := dial(t, cfg)
+
+	f, err := c.Local(context.Background(), "127.0.0.1:0", "127.0.0.1:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s.mute.Store(true)
+
+	conn, err := net.Dial("tcp", f.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	time.Sleep(100 * time.Millisecond)
+
+	closed := make(chan struct{})
+
+	go func() {
+		f.Close()
+		close(closed)
+	}()
+
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Error("Close waited for a channel the server never answered")
 	}
 }
 
@@ -1087,6 +1151,10 @@ func TestAgentForwarding(t *testing.T) {
 func TestX11Forwarding(t *testing.T) {
 	if d, err := parseDisplay("unix:12.3"); err != nil || d.address != "/tmp/.X11-unix/X12" || d.screen != 3 || d.number != "12" {
 		t.Errorf("unix display: %+v, %v", d, err)
+	}
+
+	if d, err := parseDisplay("/private/tmp/com.apple.launchd.Ab12/org.xquartz:0.1"); err != nil || d.network != "unix" || d.address != "/private/tmp/com.apple.launchd.Ab12/org.xquartz:0" || d.number != "0" || d.screen != 1 {
+		t.Errorf("XQuartz display: %+v, %v", d, err)
 	}
 
 	if d, err := parseDisplay("far.example:1"); err != nil || d.network != "tcp" || d.address != "far.example:6001" {
@@ -1353,6 +1421,167 @@ func TestFiles(t *testing.T) {
 
 	if err := Remove(ctx, files, filepath.Join(dir, "nothing")); err == nil {
 		t.Error("removed what is not there")
+	}
+
+	kept := filepath.Join(t.TempDir(), "kept.bin")
+	os.WriteFile(kept, []byte("old"), 0o644)
+	os.WriteFile(filepath.Join(dir, "kept.bin"), []byte("old"), 0o644)
+	os.WriteFile(filepath.Join(dir, "big.bin"), big, 0o644)
+
+	halfway, stop = context.WithCancel(ctx)
+
+	if err := Download(halfway, files, filepath.Join(dir, "big.bin"), kept, func(string, int64) { stop() }); !errors.Is(err, context.Canceled) {
+		t.Errorf("download over a file stopped halfway: %v", err)
+	}
+
+	halfway, stop = context.WithCancel(ctx)
+
+	if err := Upload(halfway, files, filepath.Join(dir, "big.bin"), filepath.Join(dir, "kept.bin"), func(string, int64) { stop() }); !errors.Is(err, context.Canceled) {
+		t.Errorf("upload over a file stopped halfway: %v", err)
+	}
+
+	for _, name := range []string{kept, filepath.Join(dir, "kept.bin")} {
+		if data, err := os.ReadFile(name); string(data) != "old" {
+			t.Errorf("a stopped transfer lost %s: %q, %v", name, data, err)
+		}
+	}
+
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(kept), ".*")); len(left) > 0 {
+		t.Errorf("partial download left %v", left)
+	}
+
+	if left, _ := filepath.Glob(filepath.Join(dir, ".*")); len(left) > 0 {
+		t.Errorf("partial upload left %v", left)
+	}
+
+	if err := Download(ctx, files, filepath.Join(dir, "big.bin"), kept, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Upload(ctx, files, filepath.Join(dir, "big.bin"), filepath.Join(dir, "kept.bin"), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{kept, filepath.Join(dir, "kept.bin")} {
+		if data, _ := os.ReadFile(name); !bytes.Equal(data, big) {
+			t.Errorf("overwrite of %s: %d bytes", name, len(data))
+		}
+	}
+
+	looped := filepath.Join(dir, "looped")
+	os.MkdirAll(looped, 0o755)
+	os.WriteFile(filepath.Join(looped, "real.txt"), []byte("real"), 0o644)
+	os.Symlink(".", filepath.Join(looped, "self"))
+	os.Symlink("real.txt", filepath.Join(looped, "link.txt"))
+
+	if n, err := RemoteSize(ctx, files, looped); err != nil || n != 8 {
+		t.Errorf("size of a folder with a loop: %d, %v", n, err)
+	}
+
+	got := filepath.Join(t.TempDir(), "looped")
+
+	if err := Download(ctx, files, looped, got, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if data, _ := os.ReadFile(filepath.Join(got, "link.txt")); string(data) != "real" {
+		t.Errorf("linked file: %q", data)
+	}
+
+	if _, err := os.Lstat(filepath.Join(got, "self")); !os.IsNotExist(err) {
+		t.Errorf("linked folder was followed: %v", err)
+	}
+}
+
+type listed struct {
+	name string
+	dir  bool
+}
+
+func (l listed) Name() string { return l.name }
+func (l listed) Size() int64  { return 4 }
+func (l listed) Mode() os.FileMode {
+	if l.dir {
+		return os.ModeDir | 0o755
+	}
+
+	return 0o644
+}
+func (l listed) ModTime() time.Time { return time.Time{} }
+func (l listed) IsDir() bool        { return l.dir }
+func (l listed) Sys() any           { return nil }
+
+type listing []os.FileInfo
+
+func (l listing) ListAt(out []os.FileInfo, offset int64) (int, error) {
+	if offset >= int64(len(l)) {
+		return 0, io.EOF
+	}
+
+	n := copy(out, l[offset:])
+	if offset+int64(n) == int64(len(l)) {
+		return n, io.EOF
+	}
+
+	return n, nil
+}
+
+type hostile struct{ name string }
+
+func (h hostile) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
+	if r.Method == "List" {
+		return listing{listed{name: h.name}}, nil
+	}
+
+	return listing{listed{name: filepath.Base(r.Filepath), dir: r.Filepath == "/dir"}}, nil
+}
+
+func (hostile) Fileread(*sftp.Request) (io.ReaderAt, error) {
+	return strings.NewReader("evil"), nil
+}
+
+func TestUnsafeNames(t *testing.T) {
+	for name, want := range map[string]bool{
+		"note.txt": true, ".hidden": true, "a\\b": filepath.Separator == '/', "": false, ".": false, "..": false,
+		"../x": false, "a/b": false, "/etc": false,
+	} {
+		if LocalName(name) != want {
+			t.Errorf("LocalName(%q) = %v", name, !want)
+		}
+	}
+
+	for _, name := range []string{"../escape.txt", "sub/../../escape.txt", "/tmp/escape.txt", `..\escape.txt`, `..\..\escape.txt`} {
+		client, server := net.Pipe()
+		h := hostile{name}
+		rs := sftp.NewRequestServer(server, sftp.Handlers{FileGet: h, FileList: h})
+
+		go rs.Serve()
+
+		files, err := sftp.NewClientPipe(client, client)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		root := t.TempDir()
+		into := filepath.Join(root, "a", "b")
+		refused := !LocalName(path.Base(name))
+
+		if _, err := RemoteSize(context.Background(), files, "/dir"); (err != nil) != refused {
+			t.Errorf("size with %q listed: %v", name, err)
+		}
+
+		if err := Download(context.Background(), files, "/dir", into, nil); (err != nil) != refused {
+			t.Errorf("download with %q listed: %v", name, err)
+		}
+
+		for _, outside := range []string{filepath.Join(root, "escape.txt"), filepath.Join(root, "a", "escape.txt")} {
+			if _, err := os.Stat(outside); err == nil {
+				t.Errorf("%q escaped to %s", name, outside)
+			}
+		}
+
+		files.Close()
+		rs.Close()
 	}
 }
 

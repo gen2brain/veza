@@ -51,8 +51,9 @@ type streamTab struct {
 	connected atomic.Bool
 	log       *termlog.Writer
 
-	pane   *filePane
-	holder iup.Ihandle
+	pane    *filePane
+	holder  iup.Ihandle
+	opening bool
 
 	taps  []*script.Tap
 	ctx   context.Context
@@ -101,6 +102,7 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 	t.node = options.node
 	t.ctx = ctx
 	t.ready = make(chan error, 1)
+	t.fill = options.fill
 	t.play = func(name string) { go t.runScript(t.ctx, name) }
 	t.scripted = func(ctx context.Context) *script.Session {
 		s, release := t.scriptSession(nil)
@@ -248,6 +250,15 @@ func (t *streamTab) send(f func(stream)) {
 	}
 }
 
+func (t *streamTab) sendWait(ctx context.Context, f func(stream)) error {
+	select {
+	case t.input <- f:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (t *streamTab) size() (int, int) {
 	if t.term == 0 {
 		return 80, 24
@@ -278,6 +289,7 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 
 	delay := retryFirst
 	lost := false
+	retrying := false
 
 	for {
 		began := time.Now()
@@ -288,7 +300,7 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 		t.setPhase("connecting")
 
 		if options.before != "" {
-			t.print(fmt.Sprintf("\033[2mBefore: %s\033[0m\r\n", options.before))
+			t.print(fmt.Sprintf("\033[2mBefore: %s\033[0m\r\n", options.shown[0]))
 		}
 
 		stopBefore, err := options.runBefore(ctx, &output{print: func(text string) { t.print(crlf(text)) }})
@@ -304,6 +316,8 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 
 		if err != nil {
 			if ctx.Err() != nil {
+				t.signal(ctx.Err())
+
 				return
 			}
 
@@ -319,6 +333,9 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 
 			if ctx.Err() != nil {
 				s.Close()
+				stopBefore()
+
+				go runLocal(context.WithoutCancel(ctx), t, "After", options.after, options.shown[1])
 
 				return
 			}
@@ -349,7 +366,7 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 		if err == nil {
 			stopBefore()
 
-			if failed := runLocal(ctx, t, "After", options.after); failed != nil {
+			if failed := runLocal(ctx, t, "After", options.after, options.shown[1]); failed != nil {
 				t.print("\033[31m" + failed.Error() + "\033[0m\r\n")
 			}
 		}
@@ -368,7 +385,9 @@ func (t *streamTab) run(ctx context.Context, options streamOptions, start func(c
 
 		var timer <-chan time.Time
 
-		if options.reconnect && (dropped || unreachable(err)) {
+		retrying = options.reconnect && (dropped || unreachable(err) || retrying && err != nil && !errors.Is(err, context.Canceled))
+
+		if retrying {
 			t.print(fmt.Sprintf("\033[2mReconnecting in %d seconds, press Enter to do it now.\033[0m\r\n", int(delay.Seconds())))
 			t.retryAfter(delay)
 			timer = time.After(delay)
@@ -414,7 +433,6 @@ func (t *streamTab) serve(ctx context.Context, s stream, rules []expect.Rule, fi
 
 	t.connected.Store(true)
 	t.since.Store(time.Now().Unix())
-	t.fill = fill
 	t.signal(nil)
 
 	running, stop := context.WithCancel(ctx)
@@ -430,6 +448,12 @@ func (t *streamTab) serve(ctx context.Context, s stream, rules []expect.Rule, fi
 		t.connected.Store(false)
 		t.since.Store(0)
 		t.fire("disconnect")
+
+		onMain(func() {
+			if t.pane != nil && position(t.session) >= 0 {
+				t.toggleFiles()
+			}
+		})
 	}()
 
 	for {
@@ -493,7 +517,9 @@ func (t *streamTab) serve(ctx context.Context, s stream, rules []expect.Rule, fi
 						text = []byte(filled)
 					}
 
-					t.send(func(s stream) { s.Write(text) })
+					if t.sendWait(running, func(s stream) { s.Write(text) }) != nil {
+						return
+					}
 				}
 			}
 

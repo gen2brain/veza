@@ -50,10 +50,6 @@ type avcDecoder struct {
 	lost  bool
 }
 
-func newAVC() (rdp.H264Decoder, error) {
-	return &avcDecoder{d: &avc.Decoder{Threads: 1}, counts: new(h264Counts)}, nil
-}
-
 func newH264(counts *h264Counts) func() (rdp.H264Decoder, error) {
 	return func() (rdp.H264Decoder, error) {
 		if !settings.HardwareVideo || !hardwareH264() {
@@ -174,12 +170,12 @@ func (a *avcDecoder) picture(p *avc.Picture) (*image.YCbCr, error) {
 		}
 
 		if err := s.Map(&a.img); err != nil {
-			return nil, err
+			return nil, a.accel.fail(err)
 		}
 
 		m := &a.img
 		if m.Layout != 420 || m.Depth != 8 || m.Width < p.CropX+p.CropW || m.Height < p.CropY+p.CropH {
-			return nil, hwdec.ErrCorrupt
+			return nil, a.accel.fail(fmt.Errorf("hwdec: a mapped surface of layout %d, depth %d, %dx%d", m.Layout, m.Depth, m.Width, m.Height))
 		}
 
 		y, cb, cr, strideY, strideC = m.Y, m.Cb, m.Cr, m.StrideY, m.StrideC

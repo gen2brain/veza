@@ -209,7 +209,7 @@ type Host struct {
 	Unsafe bool
 	// Sessions lists the open sessions in the order of their tabs.
 	Sessions func(ctx context.Context) []*Session
-	// Ask shows a question and returns the answer, false when it was cancelled.
+	// Ask shows a question and returns the answer, false when it was canceled.
 	Ask func(ctx context.Context, title, label string, secret bool) (string, bool)
 	// Choose shows a list and returns the position of the chosen item, from 1, or 0.
 	Choose func(ctx context.Context, title string, items []string) int
@@ -247,6 +247,32 @@ type Engine struct {
 	actions []menuAction
 	calls   chan func()
 	current *Session
+
+	mu      sync.Mutex
+	stopped bool
+}
+
+func (e *Engine) lists() ([]hook, []menuAction) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	return e.hooks, e.actions
+}
+
+func (e *Engine) enqueue(f func()) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.stopped {
+		return false
+	}
+
+	select {
+	case e.calls <- f:
+		return true
+	default:
+		return false
+	}
 }
 
 func open(L *lua.LState, name string, f lua.LGFunction) {
@@ -620,14 +646,20 @@ func setup(ctx context.Context, h Host, e *Engine) *lua.LState {
 			L.RaiseError("veza.on belongs in init.lua")
 		}
 
+		var h hook
+
 		switch event := L.CheckString(1); event {
 		case "output":
-			e.hooks = append(e.hooks, hook{event, compile(L, L.CheckString(2)), L.CheckFunction(3)})
+			h = hook{event, compile(L, L.CheckString(2)), L.CheckFunction(3)}
 		case "connect", "disconnect", "before_connect":
-			e.hooks = append(e.hooks, hook{event, nil, L.CheckFunction(2)})
+			h = hook{event, nil, L.CheckFunction(2)}
 		default:
 			L.RaiseError("unknown event %q", event)
 		}
+
+		e.mu.Lock()
+		e.hooks = append(e.hooks[:len(e.hooks):len(e.hooks)], h)
+		e.mu.Unlock()
 
 		return 0
 	}))
@@ -636,7 +668,11 @@ func setup(ctx context.Context, h Host, e *Engine) *lua.LState {
 			L.RaiseError("veza.action belongs in init.lua")
 		}
 
-		e.actions = append(e.actions, menuAction{L.CheckString(1), L.CheckFunction(2)})
+		a := menuAction{L.CheckString(1), L.CheckFunction(2)}
+
+		e.mu.Lock()
+		e.actions = append(e.actions[:len(e.actions):len(e.actions)], a)
+		e.mu.Unlock()
 
 		return 0
 	}))
@@ -805,7 +841,18 @@ func Start(ctx context.Context, name, source string, h Host) (*Engine, error) {
 			case f := <-e.calls:
 				f()
 			case <-ctx.Done():
-				return
+				e.mu.Lock()
+				e.stopped = true
+				e.mu.Unlock()
+
+				for {
+					select {
+					case f := <-e.calls:
+						f()
+					default:
+						return
+					}
+				}
 			}
 		}
 	}()
@@ -815,8 +862,10 @@ func Start(ctx context.Context, name, source string, h Host) (*Engine, error) {
 
 // Actions returns the titles of the menu actions.
 func (e *Engine) Actions() []string {
-	titles := make([]string, len(e.actions))
-	for i, a := range e.actions {
+	_, actions := e.lists()
+
+	titles := make([]string, len(actions))
+	for i, a := range actions {
 		titles[i] = a.title
 	}
 
@@ -827,7 +876,9 @@ func (e *Engine) Actions() []string {
 func (e *Engine) Outputs() []*regexp.Regexp {
 	var out []*regexp.Regexp
 
-	for _, h := range e.hooks {
+	hooks, _ := e.lists()
+
+	for _, h := range hooks {
 		if h.event == "output" {
 			out = append(out, h.pattern)
 		}
@@ -838,7 +889,9 @@ func (e *Engine) Outputs() []*regexp.Regexp {
 
 // Has reports whether a hook exists for the event.
 func (e *Engine) Has(event string) bool {
-	for _, h := range e.hooks {
+	hooks, _ := e.lists()
+
+	for _, h := range hooks {
 		if h.event == event {
 			return true
 		}
@@ -853,6 +906,10 @@ func (e *Engine) call(f *lua.LFunction, s *Session, done func(), args ...lua.LVa
 			defer done()
 		}
 
+		if e.ctx.Err() != nil {
+			return
+		}
+
 		values := append([]lua.LValue{sessionTable(e.ctx, e.state, s)}, args...)
 
 		e.current = s
@@ -864,12 +921,8 @@ func (e *Engine) call(f *lua.LFunction, s *Session, done func(), args ...lua.LVa
 		}
 	}
 
-	select {
-	case e.calls <- queued:
-	default:
-		if done != nil {
-			done()
-		}
+	if !e.enqueue(queued) && done != nil {
+		done()
 	}
 }
 
@@ -877,7 +930,9 @@ func (e *Engine) call(f *lua.LFunction, s *Session, done func(), args ...lua.LVa
 func (e *Engine) Fire(event string, s *Session, done func()) {
 	var last *lua.LFunction
 
-	for _, h := range e.hooks {
+	hooks, _ := e.lists()
+
+	for _, h := range hooks {
 		if h.event != event {
 			continue
 		}
@@ -898,7 +953,9 @@ func (e *Engine) Fire(event string, s *Session, done func()) {
 
 // Match calls the output hook at the position of Outputs with the session and the matched text.
 func (e *Engine) Match(i int, s *Session, matched string, done func()) {
-	for _, h := range e.hooks {
+	hooks, _ := e.lists()
+
+	for _, h := range hooks {
 		if h.event != "output" {
 			continue
 		}
@@ -927,8 +984,7 @@ func (e *Engine) repeat(every time.Duration, f *lua.LFunction) *lua.LTable {
 		for {
 			select {
 			case <-ticker.C:
-				select {
-				case e.calls <- func() {
+				e.enqueue(func() {
 					if ctx.Err() != nil {
 						return
 					}
@@ -936,9 +992,7 @@ func (e *Engine) repeat(every time.Duration, f *lua.LFunction) *lua.LTable {
 					if err := e.state.CallByParam(lua.P{Fn: f, NRet: 0, Protect: true}); err != nil && e.ctx.Err() == nil && e.host.Log != nil {
 						e.host.Log(err.Error())
 					}
-				}:
-				default:
-				}
+				})
 			case <-ctx.Done():
 				return
 			}
@@ -959,7 +1013,9 @@ func (e *Engine) repeat(every time.Duration, f *lua.LFunction) *lua.LTable {
 func (e *Engine) BeforeConnect(c Connection, done func(ok bool, reason string, change Change)) {
 	var fns []*lua.LFunction
 
-	for _, h := range e.hooks {
+	hooks, _ := e.lists()
+
+	for _, h := range hooks {
 		if h.event == "before_connect" {
 			fns = append(fns, h.f)
 		}
@@ -973,6 +1029,12 @@ func (e *Engine) BeforeConnect(c Connection, done func(ok bool, reason string, c
 
 	queued := func() {
 		var change Change
+
+		if e.ctx.Err() != nil {
+			done(true, "", change)
+
+			return
+		}
 
 		for _, f := range fns {
 			L := e.state
@@ -1019,16 +1081,16 @@ func (e *Engine) BeforeConnect(c Connection, done func(ok bool, reason string, c
 		done(true, "", change)
 	}
 
-	select {
-	case e.calls <- queued:
-	default:
+	if !e.enqueue(queued) {
 		done(true, "", Change{})
 	}
 }
 
 // Act calls the menu action at the position of Actions with the session.
 func (e *Engine) Act(i int, s *Session, done func()) {
-	if i < 0 || i >= len(e.actions) {
+	_, actions := e.lists()
+
+	if i < 0 || i >= len(actions) {
 		if done != nil {
 			done()
 		}
@@ -1036,5 +1098,5 @@ func (e *Engine) Act(i int, s *Session, done func()) {
 		return
 	}
 
-	e.call(e.actions[i].f, s, done)
+	e.call(actions[i].f, s, done)
 }

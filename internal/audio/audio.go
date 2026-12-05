@@ -5,15 +5,12 @@ import (
 	"fmt"
 	"math"
 	"strings"
-	"sync/atomic"
 	"time"
 )
 
 // Sink plays interleaved float32 samples.
 type Sink interface {
 	Write(s []float32) error
-	Flush() error
-	Delay() time.Duration
 	Close() error
 }
 
@@ -98,7 +95,6 @@ type resampler struct {
 
 	hist []float32
 	pos  float64
-	held atomic.Int64
 }
 
 func bessel0(x float64) float64 {
@@ -156,7 +152,6 @@ func newResampler(in, out, ch int) *resampler {
 func (r *resampler) reset() {
 	r.hist = append(r.hist[:0], make([]float32, (r.width-1)*r.ch)...)
 	r.pos = float64(r.width - 1)
-	r.held.Store(0)
 }
 
 func (r *resampler) process(dst, src []float32) []float32 {
@@ -193,13 +188,8 @@ func (r *resampler) process(dst, src []float32) []float32 {
 	drop := max(int(r.pos)-r.width+1, 0)
 	r.hist = append(r.hist[:0], r.hist[drop*r.ch:]...)
 	r.pos -= float64(drop)
-	r.held.Store(int64(float64(len(r.hist)/r.ch) - r.pos))
 
 	return dst
-}
-
-func (r *resampler) delay() time.Duration {
-	return time.Duration(r.held.Load()) * time.Second / time.Duration(r.in)
 }
 
 type converter struct {
@@ -231,24 +221,6 @@ func (c *converter) process(s []float32) []float32 {
 	c.conv = c.rs.process(c.conv[:0], c.mixed)
 
 	return c.conv
-}
-
-func (c *converter) reset() {
-	if c.rs != nil {
-		c.rs.reset()
-	}
-}
-
-func (c *converter) delay() time.Duration {
-	if c.rs == nil {
-		return 0
-	}
-
-	return c.rs.delay()
-}
-
-func frames(n, rate int) time.Duration {
-	return time.Duration(n) * time.Second / time.Duration(rate)
 }
 
 func clamp(v float32) float64 {

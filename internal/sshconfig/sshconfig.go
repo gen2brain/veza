@@ -86,7 +86,7 @@ func Load(path string) (*Config, error) {
 		dir = filepath.Join(c.home, ".ssh")
 	}
 
-	err := c.read(path, dir, nil, 0, map[string]bool{})
+	err := c.read(path, dir, nil, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return c, nil
 	}
@@ -94,24 +94,17 @@ func Load(path string) (*Config, error) {
 	return c, err
 }
 
-// Parse reads a configuration from r; Include is resolved against dir.
-func Parse(r io.Reader, dir, home, userName string) (*Config, error) {
-	c := &Config{home: home, user: userName}
-
-	return c, c.parse(r, "input", dir, nil, 0, map[string]bool{})
-}
-
-func (c *Config) read(path, dir string, conds []condition, depth int, seen map[string]bool) error {
+func (c *Config) read(path, dir string, conds []condition, depth int) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
 
-	return c.parse(f, path, dir, conds, depth, seen)
+	return c.parse(f, path, dir, conds, depth)
 }
 
-func (c *Config) parse(r io.Reader, name, dir string, outer []condition, depth int, seen map[string]bool) error {
+func (c *Config) parse(r io.Reader, name, dir string, outer []condition, depth int) error {
 	if depth > maxDepth {
 		return fmt.Errorf("sshconfig: %s: too many nested Include", name)
 	}
@@ -139,7 +132,7 @@ func (c *Config) parse(r io.Reader, name, dir string, outer []condition, depth i
 			conds = append(append([]condition{}, outer...), condition{kind: "hostline", patterns: args})
 
 			for _, a := range args {
-				if !strings.ContainsAny(a, "*?!") && !contains(c.hosts, a) {
+				if !strings.ContainsAny(a, "*?!") && !slices.Contains(c.hosts, a) {
 					c.hosts = append(c.hosts, a)
 				}
 			}
@@ -169,7 +162,7 @@ func (c *Config) parse(r io.Reader, name, dir string, outer []condition, depth i
 				}
 
 				for _, file := range files {
-					if err := c.read(file, dir, conds, depth+1, seen); err != nil && !errors.Is(err, os.ErrNotExist) {
+					if err := c.read(file, dir, conds, depth+1); err != nil && !errors.Is(err, os.ErrNotExist) {
 						return err
 					}
 				}
@@ -227,13 +220,9 @@ func (c *Config) match(args []string) ([]condition, error) {
 }
 
 func (c *Config) skip(kind string) {
-	if !contains(c.Skipped, kind) {
+	if !slices.Contains(c.Skipped, kind) {
 		c.Skipped = append(c.Skipped, kind)
 	}
-}
-
-func contains(list []string, v string) bool {
-	return slices.Contains(list, v)
 }
 
 func split(line string) (string, []string, error) {
