@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 //go:embed dist/linux/io.github.gen2brain.veza.desktop
@@ -91,7 +92,15 @@ func install() error {
 		return err
 	}
 
+	themeChanged(icon)
+
 	return writeFile(desktop, []byte(entryFor(execQuote(exe))))
+}
+
+func themeChanged(icon string) {
+	theme := filepath.Dir(filepath.Dir(filepath.Dir(icon)))
+	now := time.Now()
+	os.Chtimes(theme, now, now)
 }
 
 func uninstall() error {
@@ -107,6 +116,8 @@ func uninstall() error {
 			errs = append(errs, err)
 		}
 	}
+
+	themeChanged(icon)
 
 	return errors.Join(errs...)
 }

@@ -565,6 +565,22 @@ func TestDesktopEntry(t *testing.T) {
 	}
 
 	desktop, icon, _ := installPaths()
+	theme := filepath.Dir(filepath.Dir(filepath.Dir(icon)))
+
+	if filepath.Base(theme) != "hicolor" {
+		t.Errorf("icon theme folder %s", theme)
+	}
+
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(theme, old, old)
+
+	if err := install(); err != nil {
+		t.Fatal(err)
+	}
+
+	if info, err := os.Stat(theme); err != nil || !info.ModTime().After(old.Add(time.Minute)) {
+		t.Errorf("icon theme folder not touched: %v %v", info.ModTime(), err)
+	}
 
 	data, err := os.ReadFile(desktop)
 	if err != nil || !strings.Contains(string(data), "\nExec="+execQuote(exe)+"\n") || strings.Contains(string(data), "\nExec=veza\n") {
