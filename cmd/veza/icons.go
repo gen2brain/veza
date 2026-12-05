@@ -133,6 +133,14 @@ func retint() {
 
 	fillTree()
 
+	if logo := iup.GetHandle("logo-empty"); logo != 0 {
+		iup.Destroy(logo)
+	}
+
+	if empty := iup.GetHandle("empty"); empty != 0 {
+		iup.Update(empty)
+	}
+
 	tabs := iup.GetHandle("tabs")
 	for pos, s := range sessions {
 		iup.SetAttributeId(tabs, "TABIMAGE", pos, icon(s.icon))

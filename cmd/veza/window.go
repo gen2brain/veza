@@ -103,7 +103,9 @@ func mainDialog() iup.Ihandle {
 
 	side := iup.Vbox(search, tree).SetAttributes("NGAP=4, NMARGIN=0x0")
 
-	panes := iup.Split(side, tabs).SetAttributes("ORIENTATION=VERTICAL, VALUE=220, MINMAX=100:500").SetHandle("split")
+	center := iup.Zbox(tabs, emptyArea()).SetHandle("center")
+
+	panes := iup.Split(side, center).SetAttributes("ORIENTATION=VERTICAL, VALUE=220, MINMAX=100:500").SetHandle("split")
 
 	status := iup.Label("").SetAttributes("EXPAND=HORIZONTAL, PADDING=8x4").SetHandle("status")
 
@@ -165,6 +167,7 @@ func item(title string, action func()) iup.Ihandle {
 func updateStatus() {
 	showStatus()
 	refreshMenu()
+	showEmpty()
 }
 
 func quickConnect() iup.Ihandle {
