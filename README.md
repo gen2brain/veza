@@ -4,6 +4,8 @@ veza
 veza is a connection manager. SSH, Telnet, serial lines, RDP and VNC are implemented in the program itself,
 no external clients are started.
 
+<a href="cmd/veza/images/veza.gif"><img src="cmd/veza/images/veza.gif" alt="veza on Linux, Windows and macOS" width="880"></a>
+
 Features
 --------
 
