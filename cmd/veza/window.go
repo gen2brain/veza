@@ -17,6 +17,7 @@ func mainDialog() iup.Ihandle {
 		return iup.DEFAULT
 	}))
 	tree.SetCallback("RIGHTCLICK_CB", iup.RightClickFunc(treeMenu))
+	tree.SetCallback("SHOWRENAME_CB", iup.ShowRenameFunc(treeRenaming))
 	tree.SetCallback("RENAME_CB", iup.RenameFunc(treeRenamed))
 	tree.SetCallback("DRAGDROP_CB", iup.DragDropFunc(treeDropped))
 	tree.SetCallback("SELECTION_CB", iup.SelectionFunc(func(iup.Ihandle, int, int) int {

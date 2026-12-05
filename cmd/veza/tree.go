@@ -367,6 +367,14 @@ func count(n *store.Node) int {
 	return total
 }
 
+func treeRenaming(ih iup.Ihandle, id int) int {
+	if n := treeNode(id); n != nil {
+		ih.SetAttribute("RENAMETEXT", n.Name)
+	}
+
+	return iup.DEFAULT
+}
+
 func treeRenamed(_ iup.Ihandle, id int, title string) int {
 	n := treeNode(id)
 	if n == nil || n.Volatile || strings.TrimSpace(title) == "" {
