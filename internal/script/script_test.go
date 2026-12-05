@@ -498,8 +498,8 @@ end)
 		t.Errorf("moved: %+v", v)
 	}
 
-	if v := ask("broken"); !v.ok {
-		t.Errorf("a failing hook refused the connection: %+v", v)
+	if v := ask("broken"); v.ok || !strings.HasPrefix(v.reason, "init.lua:") || !strings.HasSuffix(v.reason, "boom") {
+		t.Errorf("a failing hook let the connection go: %+v", v)
 	}
 
 	deadline := time.Now().Add(5 * time.Second)
@@ -508,7 +508,7 @@ end)
 		logs := strings.Join(d.logs, "|")
 		d.mu.Unlock()
 
-		if strings.Contains(logs, "three ticks") && strings.Contains(logs, "boom") {
+		if strings.Contains(logs, "three ticks") {
 			break
 		}
 
@@ -521,7 +521,7 @@ end)
 	logs := strings.Join(d.logs, "|")
 	d.mu.Unlock()
 
-	if strings.Count(logs, "three ticks") != 1 || strings.Contains(logs, "tick 4") || !strings.Contains(logs, "boom") {
+	if strings.Count(logs, "three ticks") != 1 || strings.Contains(logs, "tick 4") {
 		t.Errorf("logs %q", logs)
 	}
 }
@@ -587,5 +587,44 @@ end)
 	case <-late:
 	case <-time.After(time.Second):
 		t.Error("before_connect on a stopped engine was never answered")
+	}
+}
+
+func TestBeforeConnectBusy(t *testing.T) {
+	d := &device{tap: NewTap()}
+
+	source := `
+veza.on("connect", function(s) sleep(0.3) end)
+veza.on("disconnect", function(s) end)
+veza.on("before_connect", function(c) return false, "asked" end)
+`
+
+	e, err := Start(t.Context(), "init.lua", source, d.host())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	e.Fire("connect", d.session(), nil)
+
+	for range 2 * cap(e.calls) {
+		e.Fire("disconnect", d.session(), nil)
+	}
+
+	got := make(chan string, 1)
+	e.BeforeConnect(Connection{Name: "busy"}, func(ok bool, reason string, change Change) {
+		if ok {
+			reason = "let through"
+		}
+
+		got <- reason
+	})
+
+	select {
+	case reason := <-got:
+		if reason != "asked" {
+			t.Errorf("a busy engine answered %q", reason)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no verdict from a busy engine")
 	}
 }

@@ -156,6 +156,8 @@ A `before_connect` hook decides about the connection:
 * return `false, "reason"` to stop it, with the reason shown to the user;
 * return a table with `host`, `port` or `user` to connect there instead, this time only.
 
+A hook that raises an error stops the connection, with the error shown as the reason.
+
 ```lua
 veza.on("before_connect", function(c)
   if c.path:find("^Office/") and veza.var("vpn") ~= "up" then

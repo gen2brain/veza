@@ -248,20 +248,21 @@ type Engine struct {
 	calls   chan func()
 	current *Session
 
-	mu      sync.Mutex
+	listMu  sync.Mutex
+	mu      sync.RWMutex
 	stopped bool
 }
 
 func (e *Engine) lists() ([]hook, []menuAction) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.listMu.Lock()
+	defer e.listMu.Unlock()
 
 	return e.hooks, e.actions
 }
 
 func (e *Engine) enqueue(f func()) bool {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.mu.RLock()
+	defer e.mu.RUnlock()
 
 	if e.stopped {
 		return false
@@ -271,6 +272,22 @@ func (e *Engine) enqueue(f func()) bool {
 	case e.calls <- f:
 		return true
 	default:
+		return false
+	}
+}
+
+func (e *Engine) enqueueWait(f func()) bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
+	if e.stopped {
+		return false
+	}
+
+	select {
+	case e.calls <- f:
+		return true
+	case <-e.ctx.Done():
 		return false
 	}
 }
@@ -657,9 +674,9 @@ func setup(ctx context.Context, h Host, e *Engine) *lua.LState {
 			L.RaiseError("unknown event %q", event)
 		}
 
-		e.mu.Lock()
+		e.listMu.Lock()
 		e.hooks = append(e.hooks[:len(e.hooks):len(e.hooks)], h)
-		e.mu.Unlock()
+		e.listMu.Unlock()
 
 		return 0
 	}))
@@ -670,9 +687,9 @@ func setup(ctx context.Context, h Host, e *Engine) *lua.LState {
 
 		a := menuAction{L.CheckString(1), L.CheckFunction(2)}
 
-		e.mu.Lock()
+		e.listMu.Lock()
 		e.actions = append(e.actions[:len(e.actions):len(e.actions)], a)
-		e.mu.Unlock()
+		e.listMu.Unlock()
 
 		return 0
 	}))
@@ -1041,11 +1058,20 @@ func (e *Engine) BeforeConnect(c Connection, done func(ok bool, reason string, c
 			table := connectionTable(e.ctx, L, e.host, c)
 
 			if err := L.CallByParam(lua.P{Fn: f, NRet: 2, Protect: true}, table); err != nil {
-				if e.ctx.Err() == nil && e.host.Log != nil {
-					e.host.Log(err.Error())
+				if e.ctx.Err() != nil {
+					done(true, "", change)
+
+					return
 				}
 
-				continue
+				reason := err.Error()
+				if failed, ok := errors.AsType[*lua.ApiError](err); ok {
+					reason = failed.Object.String()
+				}
+
+				done(false, reason, Change{})
+
+				return
 			}
 
 			verdict, reason := L.Get(-2), L.Get(-1)
@@ -1081,9 +1107,11 @@ func (e *Engine) BeforeConnect(c Connection, done func(ok bool, reason string, c
 		done(true, "", change)
 	}
 
-	if !e.enqueue(queued) {
-		done(true, "", Change{})
-	}
+	go func() {
+		if !e.enqueueWait(queued) {
+			done(true, "", Change{})
+		}
+	}()
 }
 
 // Act calls the menu action at the position of Actions with the session.
