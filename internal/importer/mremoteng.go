@@ -25,7 +25,7 @@ const (
 	mrngMaxIterations = 1000000
 )
 
-// ErrMasterPassword is returned by MRemoteNG when the file needs a master password that was not given or is wrong.
+// ErrMasterPassword is returned when the master password is missing or wrong.
 var ErrMasterPassword = errors.New("importer: the master password is missing or wrong")
 
 type mrngNode struct {
@@ -151,7 +151,7 @@ func legacyOpen(data []byte, password string) (string, error) {
 
 var mrngProtocols = map[string]string{"ssh1": "ssh", "ssh2": "ssh", "telnet": "telnet", "rdp": "rdp", "vnc": "vnc"}
 
-// MRemoteNG reads a connections file of mRemoteNG (confCons.xml); password unlocks a file protected by a master password, and keep receives the passwords that could be decrypted with certainty.
+// MRemoteNG reads an mRemoteNG confCons.xml opened with the master password; keep gets the decrypted passwords.
 func MRemoteNG(path, password string, keep func(id, password string)) ([]*store.Node, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

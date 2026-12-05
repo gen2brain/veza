@@ -53,8 +53,7 @@ type Settings struct {
 	ForwardX11 string `json:"forward_x11,omitempty"`
 	// ForwardAgent is "on" to let the remote host use the local SSH agent, or "off".
 	ForwardAgent string `json:"forward_agent,omitempty"`
-	// Password is "keyring" when the password is kept in the keyring under the identifier of this node, "keepass"
-	// when it is read from the entry Entry of the KeePass database, or "ask".
+	// Password is "keyring", "keepass" (read from Entry) or "ask".
 	Password string `json:"password,omitempty"`
 	// Entry identifies an entry of the KeePass database.
 	Entry string `json:"entry,omitempty"`
@@ -119,7 +118,7 @@ type Node struct {
 	// Before is a local command run before connecting, After one run when the session has ended.
 	Before string `json:"before,omitempty"`
 	After  string `json:"after,omitempty"`
-	// BeforeKeep keeps Before running while the session lasts; BeforeWait is its time limit, or with BeforeKeep the seconds to wait before connecting.
+	// BeforeKeep keeps Before running while connected; BeforeWait limits it, or delays connecting when kept.
 	BeforeKeep bool `json:"before_keep,omitempty"`
 	BeforeWait int  `json:"before_wait,omitempty"`
 	// Macros are texts typed into the session on request.
@@ -592,7 +591,7 @@ func (n *Node) Path() []string {
 	return out
 }
 
-// Automation returns the Expect rules and local commands of n, each from the nearest node that sets it; the rules are nil when nothing decides them.
+// Automation returns the Expect rules and local commands of n from the nearest node setting each; nil rules mean unset.
 func (n *Node) Automation() (rules []expect.Rule, before, after string) {
 	for p := n; p != nil; p = p.parent {
 		if rules == nil && len(p.Expect) > 0 {

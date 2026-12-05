@@ -187,7 +187,7 @@ func asbruNode(id string, all map[string]map[string]any, seen map[string]bool) *
 	return n
 }
 
-// Asbru reads the connections of Ásbrú Connection Manager or PAC Manager from their configuration file, usually ~/.config/asbru/asbru.yml or ~/.config/pac/pac.yml.
+// Asbru reads an Ásbrú or PAC Manager configuration file, such as ~/.config/asbru/asbru.yml.
 func Asbru(file string) ([]*store.Node, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {

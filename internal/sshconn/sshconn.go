@@ -481,7 +481,7 @@ func LocalName(name string) bool {
 	return name != "." && name == filepath.Base(name) && filepath.IsLocal(name) && !strings.ContainsRune(name, '/')
 }
 
-// Download copies the remote file or folder to the local path; progress gets the file and the bytes of the whole transfer so far.
+// Download copies the remote file or folder to local; progress gets the file name and the bytes so far.
 func Download(ctx context.Context, files *sftp.Client, remote, local string, progress func(name string, done int64)) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -597,7 +597,7 @@ func listDir(files *sftp.Client, remote string) ([]os.FileInfo, error) {
 	return list, nil
 }
 
-// Upload copies the local file or folder to the remote path; progress gets the file and the bytes of the whole transfer so far.
+// Upload copies the local file or folder to remote; progress gets the file name and the bytes so far.
 func Upload(ctx context.Context, files *sftp.Client, local, remote string, progress func(name string, done int64)) error {
 	var done int64
 

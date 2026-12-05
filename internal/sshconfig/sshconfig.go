@@ -456,7 +456,7 @@ func HostName(o Options) string {
 	return strings.ToLower(strings.ReplaceAll(name, "\x00", "%"))
 }
 
-// Expand replaces the tokens of ssh_config(5) and ${NAME} environment variables in a value, and a leading ~ by the home directory; it returns "" when a variable is not set.
+// Expand replaces ssh_config tokens, ${NAME} variables and a leading ~; an unset variable gives "".
 func (c *Config) Expand(value string, o Options) string {
 	host := HostName(o)
 

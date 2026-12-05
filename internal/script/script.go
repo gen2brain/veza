@@ -119,7 +119,7 @@ func (t *Tap) Close() {
 	t.mu.Unlock()
 }
 
-// Expect waits until one of the patterns matches the collected output and returns its position in the list, the matched text and the text before it; the output up to the end of the match is consumed.
+// Expect waits for one of the patterns and returns its index, the match and the text before it.
 func (t *Tap) Expect(ctx context.Context, patterns []*regexp.Regexp, timeout time.Duration) (int, string, string, error) {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
