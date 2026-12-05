@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/gen2brain/iup-go/iup"
 
@@ -102,20 +101,17 @@ func markdownText(markdown string, columns, lines int) iup.Ihandle {
 
 func followLinks(text iup.Ihandle) {
 	text.SetCallback("LINK_CB", iup.TextLinkFunc(func(_ iup.Ihandle, url string) int {
-		switch {
-		case url == "scripts":
-			if helpPopover != 0 {
-				helpPopover.SetAttribute("VISIBLE", "NO")
-			}
-
-			onMain(openScripts)
-
-			return iup.IGNORE
-		case strings.HasPrefix(url, "#"):
-			return iup.IGNORE
+		if url != "scripts" {
+			return iup.DEFAULT
 		}
 
-		return iup.DEFAULT
+		if helpPopover != 0 {
+			helpPopover.SetAttribute("VISIBLE", "NO")
+		}
+
+		onMain(openScripts)
+
+		return iup.IGNORE
 	}))
 }
 
