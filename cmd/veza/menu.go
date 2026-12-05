@@ -18,11 +18,7 @@ type command struct {
 	item    iup.Ihandle
 }
 
-var (
-	commands []*command
-	grabbed  bool
-	grabber  iup.Ihandle
-)
+var commands []*command
 
 func (c *command) shortcut() string {
 	if runtime.GOOS == "darwin" {
@@ -174,20 +170,8 @@ func quitAsked() {
 
 func refreshMenu() {
 	for _, c := range commands {
-		on := !grabbed && (c.enabled == nil || c.enabled())
+		on := c.enabled == nil || c.enabled()
 		c.item.SetAttribute("ACTIVE", yesNo(on))
-	}
-}
-
-func grab(on bool) {
-	grabbed = on
-	refreshMenu()
-}
-
-func released(canvas iup.Ihandle) {
-	if grabber == canvas {
-		grabber = 0
-		grab(false)
 	}
 }
 
@@ -208,17 +192,10 @@ func grabbing(s *session, canvas iup.Ihandle, got func()) {
 	}))
 	canvas.SetCallback("GETFOCUS_CB", iup.GetFocusFunc(func(iup.Ihandle) int {
 		canvas.SetAttribute("KEYBOARDGRAB", yesNo(settings.GrabKeyboard))
-		grabber = canvas
-		grab(true)
 
 		if got != nil {
 			got()
 		}
-
-		return iup.DEFAULT
-	}))
-	canvas.SetCallback("KILLFOCUS_CB", iup.KillFocusFunc(func(ih iup.Ihandle) int {
-		released(ih)
 
 		return iup.DEFAULT
 	}))
