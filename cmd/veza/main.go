@@ -135,7 +135,7 @@ func main() {
 		return iup.CLOSE
 	}))
 
-	if settings.StartShell {
+	if settings.StartPage == "shell" {
 		openShell("Shell", "", nil)
 	}
 
@@ -169,7 +169,7 @@ func main() {
 		}
 	}
 
-	if len(sessions) == 0 {
+	if len(sessions) == 0 && settings.StartPage == "welcome" {
 		openWelcome()
 	}
 

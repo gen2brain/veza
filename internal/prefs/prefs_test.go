@@ -16,7 +16,7 @@ func TestLoadSave(t *testing.T) {
 	}
 
 	p.Appearance = "dark"
-	p.StartShell = true
+	p.StartPage = "shell"
 	p.Font = "Hack, 14"
 	p.Keepalive = 0
 	p.LogDir = "/var/log/veza"
@@ -38,20 +38,26 @@ func TestLoadSave(t *testing.T) {
 		t.Errorf("files left: %v", left)
 	}
 
-	os.WriteFile(path, []byte(`{"appearance": "pink", "cursor": "dot", "font": " ", "scrollback": -1, "keepalive": 99999, "start_shell": true, "bell": "gong", "quick_protocol": "ftp"}`), 0o600)
+	os.WriteFile(path, []byte(`{"appearance": "pink", "cursor": "dot", "font": " ", "scrollback": -1, "keepalive": 99999, "start_page": "empty", "bell": "gong", "quick_protocol": "ftp"}`), 0o600)
 
 	fixed, err := Load(path)
 	want := Default()
-	want.StartShell = true
+	want.StartPage = "empty"
 
 	if err != nil || !reflect.DeepEqual(fixed, want) {
 		t.Errorf("out of range values: %+v, %v", fixed, err)
 	}
 
+	os.WriteFile(path, []byte(`{"start_page": "lobby"}`), 0o600)
+
+	if bad, _ := Load(path); bad.StartPage != "welcome" {
+		t.Errorf("unknown start page kept: %q", bad.StartPage)
+	}
+
 	os.WriteFile(path, []byte(`{"font": "Hack, Bold 13"}`), 0o600)
 
 	partial, _ := Load(path)
-	if partial.Font != "Hack, Bold 13" || partial.StartShell || !partial.CloseToTray || partial.Scrollback != 10000 || !partial.RememberWindow || !partial.HardwareVideo || !partial.GrabKeyboard ||
+	if partial.Font != "Hack, Bold 13" || partial.StartPage != "welcome" || !partial.CloseToTray || partial.Scrollback != 10000 || !partial.RememberWindow || !partial.HardwareVideo || !partial.GrabKeyboard ||
 		partial.Bell != "off" || partial.QuickProtocol != "ssh" {
 		t.Errorf("a partial file loses the defaults: %+v", partial)
 	}

@@ -215,7 +215,8 @@ func showSettings() {
 	frameLabels = nil
 
 	appearance := dropdown(prefs.Appearances, settings.Appearance)
-	startShell := toggle(settings.StartShell)
+	startPage := labeled([]string{"The welcome page", "A local shell", "Nothing"}, prefs.StartPages, settings.StartPage)
+	startPage.SetAttribute("TIP", "What the window shows at start when no tab of the last run is reopened")
 	tabTitle := iup.Text().SetAttributes("VISIBLECOLUMNS=20").SetAttribute("VALUE", settings.TabTitle)
 	tabTitle.SetAttribute("TIP", "What a tab shows unless the connection or its group says otherwise. <WINDOW> is the title the remote program reports (the name until then), "+
 		"<NAME> the name of the connection; also <USER>, <HOST>, <PORT>.")
@@ -352,7 +353,7 @@ func showSettings() {
 		).SetAttributes("GAP=10")},
 		{"Sessions", "Opening and closing tabs.", iup.Vbox(
 			frame("At start", "Start at login", atLogin, "Start hidden in the tray", startHidden,
-				"Local shell", startShell, "Reopen the tabs of the last run", restoreTabs),
+				"Show", startPage, "Reopen the tabs of the last run", restoreTabs),
 			frame("Closing", "Ask before closing sessions", confirmClose, "Ask before closing a connected tab", confirmTab),
 			frame("Quick connect", "Protocol", quickProtocol),
 		).SetAttributes("GAP=10")},
@@ -412,7 +413,7 @@ func showSettings() {
 	save.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int {
 		next := settings
 		next.Appearance = picked(appearance, prefs.Appearances)
-		next.StartShell = isOn(startShell)
+		next.StartPage = picked(startPage, prefs.StartPages)
 		next.TabTitle = iup.GetAttribute(tabTitle, "VALUE")
 		next.ConfirmClose = isOn(confirmClose)
 		next.Tray = isOn(trayIcon)

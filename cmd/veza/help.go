@@ -162,7 +162,7 @@ veza keeps your SSH, Telnet, serial, RDP and VNC connections together, each in a
 
 - Passwords are kept in the keyring of the system, or read from a KeePass database.
 - Expect rules, macros, Lua scripts and commands before and after a session automate logins and chores; the help buttons in the dialogs explain them.
-- %s lists the keyboard shortcuts. Preferences can open a local shell at start instead of this page.
+- %s lists the keyboard shortcuts. Preferences choose what shows at start: this page, a local shell or nothing.
 
 [Project page](https://github.com/gen2brain/veza)
 `, keyOf("New connection"), keyOf("Quick connect"), keyOf("Local shell"), keyOf("Keyboard shortcuts"))

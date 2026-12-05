@@ -22,17 +22,18 @@ var Backspaces = []string{"del", "bs"}
 var Cursors = []string{"block", "bar", "underline"}
 
 var (
-	// Bells are the values of Bell; QuickProtocols those of QuickProtocol.
+	// Bells, QuickProtocols and StartPages are the values of Bell, QuickProtocol and StartPage.
 	Bells          = []string{"off", "sound", "mark", "notify"}
 	QuickProtocols = []string{"ssh", "telnet", "rdp", "vnc"}
+	StartPages     = []string{"welcome", "shell", "empty"}
 )
 
 // Prefs are the preferences.
 type Prefs struct {
 	// Appearance is system, light or dark.
 	Appearance string `json:"appearance"`
-	// StartShell opens a local shell tab when the application starts.
-	StartShell bool `json:"start_shell"`
+	// StartPage is what the window shows at start when no tab is reopened: "welcome", "shell" or "empty".
+	StartPage string `json:"start_page"`
 	// ConfirmClose asks before closing the window while sessions are open.
 	ConfirmClose bool `json:"confirm_close"`
 	// Tray shows an icon in the notification area.
@@ -117,6 +118,7 @@ func defaultFont(goos string) string {
 // Default returns the preferences of a new installation.
 func Default() Prefs {
 	return Prefs{
+		StartPage:      "welcome",
 		Appearance:     "system",
 		ConfirmClose:   true,
 		Tray:           true,
@@ -153,6 +155,10 @@ func (p *Prefs) Normalize() {
 
 	if !member(Appearances, p.Appearance) {
 		p.Appearance = d.Appearance
+	}
+
+	if !member(StartPages, p.StartPage) {
+		p.StartPage = d.StartPage
 	}
 
 	if !member(Cursors, p.Cursor) {
