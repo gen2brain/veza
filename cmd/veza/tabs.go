@@ -252,6 +252,10 @@ func openShell(title, command string, n *store.Node) {
 		return iup.DEFAULT
 	}))
 
+	if home, err := os.UserHomeDir(); err == nil {
+		term.SetAttribute("EXECDIR", home)
+	}
+
 	if command = cmp.Or(command, settings.Shell); command == "" {
 		term.SetAttribute("EXEC", nil)
 	} else {
