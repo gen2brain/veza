@@ -272,14 +272,37 @@ func duplicate(s *session) {
 }
 
 func editable() iup.Ihandle {
-	if f := iup.GetFocus(); f != 0 && iup.GetDialog(f) == iup.GetHandle("dlg") {
-		switch iup.GetClassName(f) {
-		case "text", "terminal":
+	f := iup.GetFocus()
+	if f == 0 {
+		return currentTerminal()
+	}
+
+	switch iup.GetClassName(f) {
+	case "text", "terminal":
+		return f
+	case "list":
+		if f.GetBool("EDITBOX") {
 			return f
 		}
 	}
 
+	if iup.GetDialog(f) != iup.GetHandle("dlg") {
+		return 0
+	}
+
 	return currentTerminal()
+}
+
+var edits = map[iup.Ihandle]func(iup.Ihandle) int{}
+
+func onEdit(field iup.Ihandle, changed func(iup.Ihandle) int) {
+	edits[field] = changed
+	field.SetCallback("VALUECHANGED_CB", iup.ValueChangedFunc(changed))
+	field.SetCallback("DESTROY_CB", iup.DestroyFunc(func(gone iup.Ihandle) int {
+		delete(edits, gone)
+
+		return iup.DEFAULT
+	}))
 }
 
 func clipboard(op string) {
@@ -289,6 +312,10 @@ func clipboard(op string) {
 	}
 
 	f.SetAttribute("CLIPBOARD", op)
+
+	if changed := edits[f]; changed != nil && op != "COPY" {
+		changed(f)
+	}
 }
 
 func selectAll() {

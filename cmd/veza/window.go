@@ -55,12 +55,12 @@ func mainDialog() iup.Ihandle {
 
 	search := iup.Text().SetAttributes("EXPAND=HORIZONTAL").SetAttribute("CUEBANNER", "Search connections").SetHandle("search")
 	search.SetAttribute("TIP", "Shows only the connections whose name, group, host or user contains every word typed")
-	search.SetCallback("VALUECHANGED_CB", iup.ValueChangedFunc(func(iup.Ihandle) int {
+	onEdit(search, func(iup.Ihandle) int {
 		treeFilter = strings.Fields(strings.ToLower(iup.GetAttribute(search, "VALUE")))
 		fillTree()
 
 		return iup.DEFAULT
-	}))
+	})
 	search.SetCallback("K_ANY", iup.KAnyFunc(func(_ iup.Ihandle, key int) int {
 		switch key {
 		case iup.K_ESC:

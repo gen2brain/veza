@@ -210,11 +210,11 @@ func chooseEntry() (kdbx.Entry, bool) {
 
 	fill()
 
-	filter.SetCallback("VALUECHANGED_CB", iup.ValueChangedFunc(func(iup.Ihandle) int {
+	onEdit(filter, func(iup.Ihandle) int {
 		fill()
 
 		return iup.DEFAULT
-	}))
+	})
 
 	var picked *kdbx.Entry
 

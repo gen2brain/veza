@@ -255,17 +255,17 @@ func editSchemes(parent iup.Ihandle, own []prefs.Scheme, name, font string) ([]p
 	}))
 
 	for _, field := range []iup.Ihandle{red, green, blue} {
-		field.SetCallback("VALUECHANGED_CB", iup.ValueChangedFunc(func(iup.Ihandle) int {
+		onEdit(field, func(iup.Ihandle) int {
 			c := hexOf(red.GetInt("VALUE"), green.GetInt("VALUE"), blue.GetInt("VALUE"))
 			set(c)
 			browser.SetAttribute("RGB", rgb(c))
 			hex.SetAttribute("VALUE", c)
 
 			return iup.DEFAULT
-		}))
+		})
 	}
 
-	hex.SetCallback("VALUECHANGED_CB", iup.ValueChangedFunc(func(ih iup.Ihandle) int {
+	onEdit(hex, func(ih iup.Ihandle) int {
 		c := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(iup.GetAttribute(ih, "VALUE")), "#"))
 		if _, err := strconv.ParseUint(c, 16, 32); err != nil || len(c) != 6 {
 			return iup.DEFAULT
@@ -279,7 +279,7 @@ func editSchemes(parent iup.Ihandle, own []prefs.Scheme, name, font string) ([]p
 		blue.SetAttribute("SPINVALUE", int(n&0xFF))
 
 		return iup.DEFAULT
-	}))
+	})
 
 	items.SetCallback("ACTION", iup.ListActionFunc(func(_ iup.Ihandle, _ string, i, state int) int {
 		if state == 1 {
