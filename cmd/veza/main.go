@@ -146,10 +146,6 @@ func main() {
 	hidden := atLogin && settings.StartHidden && settings.Tray
 	showMain(dlg, state, hidden)
 
-	for _, s := range sessions {
-		fill(s.focus)
-	}
-
 	fillTree()
 	addTray()
 

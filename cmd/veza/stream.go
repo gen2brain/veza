@@ -89,7 +89,7 @@ func openStream(title string, options streamOptions, start func(ctx context.Cont
 	var term iup.Ihandle
 
 	if !options.background {
-		term = iup.Terminal().SetAttributes("EXPAND=YES")
+		term = iup.Terminal().SetAttributes("EXPAND=YES, VISIBLECOLUMNS=20, VISIBLELINES=4")
 		styleTerminal(term, options.node)
 	}
 

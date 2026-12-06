@@ -447,7 +447,7 @@ func showImport() {
 		pagedBody(pages, &importAt),
 		iup.Hbox(iup.Fill(), cancel, run).SetAttributes("GAP=8"),
 	).SetAttributes("NMARGIN=10x10, GAP=10"))
-	dlg.SetAttributes("MINBOX=NO, MAXBOX=NO, SHRINK=YES").SetAttribute("TITLE", "Import connections")
+	dlg.SetAttributes("MINBOX=NO, MAXBOX=NO").SetAttribute("TITLE", "Import connections")
 	iup.SetAttributeHandle(dlg, "PARENTDIALOG", iup.GetHandle("dlg"))
 	iup.SetAttributeHandle(dlg, "DEFAULTESC", cancel)
 

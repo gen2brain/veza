@@ -170,7 +170,7 @@ func openNode(n *store.Node) {
 }
 
 func openShell(title, command string, n *store.Node) {
-	term := iup.Terminal().SetAttributes("EXPAND=YES")
+	term := iup.Terminal().SetAttributes("EXPAND=YES, VISIBLECOLUMNS=20, VISIBLELINES=4")
 	styleTerminal(term, n)
 
 	if iup.GetAttribute(term, "AVAILABLE") != "YES" {
@@ -292,7 +292,6 @@ func addSession(s *session) {
 	iup.Append(tabs, s.view)
 
 	if iup.GetAttribute(tabs, "WID") != "" {
-		fill(s.focus)
 		iup.Map(s.view)
 		iup.Refresh(iup.GetDialog(tabs))
 	}

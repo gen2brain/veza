@@ -185,7 +185,7 @@ func openPage(name, markdown string) {
 		}
 	}
 
-	text := iup.Text().SetAttributes("MULTILINE=YES, READONLY=YES, FORMATTING=YES, WORDWRAP=YES, EXPAND=YES, BORDER=NO")
+	text := iup.Text().SetAttributes("MULTILINE=YES, READONLY=YES, FORMATTING=YES, WORDWRAP=YES, EXPAND=YES, BORDER=NO, VISIBLECOLUMNS=20, VISIBLELINES=4")
 	text.SetAttribute("MARKDOWNVALUE", markdown)
 	text.SetAttribute("PADDING", "16x12")
 	followLinks(text)

@@ -483,7 +483,7 @@ func editNode(n, parent *store.Node) bool {
 		pagedBody(pages, position),
 		iup.Hbox(iup.Fill(), cancel, ok).SetAttributes("GAP=8"),
 	).SetAttributes("NMARGIN=10x10, GAP=10"))
-	dlg.SetAttributes("MINBOX=NO, MAXBOX=NO, SHRINK=YES").SetAttribute("TITLE", title)
+	dlg.SetAttributes("MINBOX=NO, MAXBOX=NO").SetAttribute("TITLE", title)
 	iup.SetAttributeHandle(dlg, "DEFAULTENTER", ok)
 	iup.SetAttributeHandle(dlg, "DEFAULTESC", cancel)
 	iup.SetAttributeHandle(dlg, "PARENTDIALOG", iup.GetHandle("dlg"))

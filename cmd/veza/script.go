@@ -350,7 +350,7 @@ func runOn(n *store.Node, name string) {
 		return
 	}
 
-	term := iup.Terminal().SetAttributes("EXPAND=YES")
+	term := iup.Terminal().SetAttributes("EXPAND=YES, VISIBLECOLUMNS=20, VISIBLELINES=4")
 	styleTerminal(term, nil)
 
 	ctx, cancel := context.WithCancel(context.Background())

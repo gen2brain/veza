@@ -10,7 +10,7 @@ import (
 )
 
 func mainDialog() iup.Ihandle {
-	tree := iup.Tree().SetAttributes("ADDROOT=NO, ADDEXPANDED=YES, EXPAND=YES, SHOWRENAME=YES, SHOWDRAGDROP=YES, VISIBLECOLUMNS=22, VISIBLELINES=20").SetHandle("tree")
+	tree := iup.Tree().SetAttributes("ADDROOT=NO, ADDEXPANDED=YES, EXPAND=YES, SHOWRENAME=YES, SHOWDRAGDROP=YES, VISIBLECOLUMNS=16, VISIBLELINES=8").SetHandle("tree")
 	tree.SetCallback("EXECUTELEAF_CB", iup.ExecuteLeafFunc(func(_ iup.Ihandle, id int) int {
 		connect(treeNode(id))
 
@@ -107,10 +107,10 @@ func mainDialog() iup.Ihandle {
 
 	panes := iup.Split(side, center).SetAttributes("ORIENTATION=VERTICAL, VALUE=220, MINMAX=100:500").SetHandle("split")
 
-	status := iup.Label("").SetAttributes("EXPAND=HORIZONTAL, PADDING=8x4").SetHandle("status")
+	status := iup.Label("").SetAttributes("EXPAND=HORIZONTAL, RASTERSIZE=10x, ELLIPSIS=YES, PADDING=8x4").SetHandle("status")
 
 	dlg := iup.Dialog(iup.Vbox(toolbar, panes, status).SetAttributes("NGAP=2")).SetHandle("dlg")
-	dlg.SetAttributes("TITLE=veza, SHRINK=YES, ICON=appicon")
+	dlg.SetAttributes("TITLE=veza, ICON=appicon")
 	dlg.SetAttributeHandle("MENU", mainMenu())
 	statusTicker()
 	dlg.SetCallback("APPEARANCECHANGED_CB", iup.AppearanceChangedFunc(func(iup.Ihandle, int) int {

@@ -418,7 +418,7 @@ func showSettings() {
 		pagedBody(pages, &settingsPage),
 		iup.Hbox(iup.Fill(), cancel, save).SetAttributes("GAP=8"),
 	).SetAttributes("NMARGIN=10x10, GAP=10"))
-	dlg.SetAttributes("TITLE=Preferences, MINBOX=NO, MAXBOX=NO, SHRINK=YES")
+	dlg.SetAttributes("TITLE=Preferences, MINBOX=NO, MAXBOX=NO")
 	iup.SetAttributeHandle(dlg, "PARENTDIALOG", iup.GetHandle("dlg"))
 	iup.SetAttributeHandle(dlg, "DEFAULTESC", cancel)
 
