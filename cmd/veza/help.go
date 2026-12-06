@@ -28,7 +28,9 @@ assword: => <PASS>
 
 **Variables** in the answer: ` + "`<IP>` `<PORT>` `<USER>` `<PASS>` `<NAME>`" + `, global variables ` + "`<GV:name>`" + `, environment variables ` + "`<ENV:name>`" + `, the output of a local command ` + "`<CMD:command>`" + `, and a question asked when the rule fires ` + "`<ASK:label>`" + `.
 
-End an answer with ` + "`\\c`" + ` to leave out Enter. A connection without rules takes those of its group, and then the common rules of Preferences.`
+End an answer with ` + "`\\c`" + ` to leave out Enter. A connection without rules takes those of its group, and then the common rules of Preferences.
+
+[The complete reference](AUTOMATION.md)`
 
 const helpMacros = `## Macros
 
@@ -40,7 +42,9 @@ name => text to type
 
 They take the same variables as Expect rules, such as ` + "`<PASS>`" + ` or ` + "`<GV:name>`" + `. End the text with ` + "`\\c`" + ` to leave out Enter.
 
-The macros of a connection are added to those of its groups and the common ones of Preferences.`
+The macros of a connection are added to those of its groups and the common ones of Preferences.
+
+[The complete reference](AUTOMATION.md)`
 
 const helpCommands = `## Local commands
 
@@ -48,7 +52,9 @@ const helpCommands = `## Local commands
 
 **Keep it running while connected** is for a tunnel or a VPN client: it is started, the connection follows, and it is stopped with everything it started when the session ends.
 
-**Seconds** is how long the command may take, 0 for no limit; when it keeps running, how long to wait before connecting. The commands take the same variables as Expect rules.`
+**Seconds** is how long the command may take, 0 for no limit; when it keeps running, how long to wait before connecting. The commands take the same variables as Expect rules.
+
+[The complete reference](AUTOMATION.md)`
 
 const helpLua = `## Lua scripts
 
@@ -73,7 +79,7 @@ Also: ` + "`veza.sessions()`" + `, ` + "`veza.connection(path):open()`" + `, ` +
 
 Local files and commands are allowed only when Preferences say so.
 
-[The complete reference](scripts)`
+[The complete reference](SCRIPTS.md)`
 
 const helpVariables = `## Variables
 
@@ -85,7 +91,9 @@ name = value
 
 Use them as ` + "`<GV:name>`" + ` in Expect rules, macros and local commands, and from Lua with ` + "`veza.var(name)`" + `.
 
-The file is not encrypted: passwords belong in the keyring, as ` + "`<PASS>`" + `.`
+The file is not encrypted: passwords belong in the keyring, as ` + "`<PASS>`" + `.
+
+[The complete reference](AUTOMATION.md)`
 
 var helpPopover iup.Ihandle
 
@@ -101,7 +109,8 @@ func markdownText(markdown string, columns, lines int) iup.Ihandle {
 
 func followLinks(text iup.Ihandle) {
 	text.SetCallback("LINK_CB", iup.TextLinkFunc(func(_ iup.Ihandle, url string) int {
-		if url != "scripts" {
+		open := map[string]func(){"SCRIPTS.md": openScripts, "AUTOMATION.md": openAutomation}[url]
+		if open == nil {
 			return iup.DEFAULT
 		}
 
@@ -109,7 +118,7 @@ func followLinks(text iup.Ihandle) {
 			helpPopover.SetAttribute("VISIBLE", "NO")
 		}
 
-		onMain(openScripts)
+		onMain(open)
 
 		return iup.IGNORE
 	}))
@@ -174,6 +183,10 @@ func openWelcome() {
 
 func openScripts() {
 	openPage("Lua scripts", veza.Scripts)
+}
+
+func openAutomation() {
+	openPage("Automation", veza.Automation)
 }
 
 func openPage(name, markdown string) {
