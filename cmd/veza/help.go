@@ -162,19 +162,20 @@ veza keeps your SSH, Telnet, serial, RDP and VNC connections together, each in a
 ## Getting started
 
 - **New connection** (%s) adds a connection to the selected group; a **New group** holds connections that share settings, which everything inside it inherits.
-- **Quick connect** (%s): type `+"`user@host`"+` and press Enter; `+"`rdp://host`"+`, `+"`vnc://host`"+` or
-  `+"`telnet://host`"+` open other protocols.
+- **Quick connect** (%s): type `+"`user@host`"+` and press Enter; `+"`rdp://host`"+`, `+"`vnc://host`"+` or `+"`telnet://host`"+` open other protocols.
+- **Search** (%s) finds connections by name, group, host or user; **Recent** reopens the last ones.
 - **Import...** in the **Connection** menu brings connections over from mRemoteNG, MobaXterm, RDCMan, Remote Desktop files, Ásbrú and PAC Manager, PuTTY, Remmina or an SSH config file.
 - **Local shell** (%s) opens a terminal on this computer.
 
 ## Good to know
 
 - Passwords are kept in the keyring of the system, or read from a KeePass database.
-- Expect rules, macros, Lua scripts and commands before and after a session automate logins and chores; the help buttons in the dialogs explain them.
+- The hosts of `+"`~/.ssh/config`"+` show up in the list by themselves, in a group of their own.
+- Expect rules, macros, Lua scripts and commands before and after a session automate logins and chores; see [Automation](AUTOMATION.md) and [Lua scripts](SCRIPTS.md).
 - %s lists the keyboard shortcuts. Preferences choose what shows at start: this page, a local shell or nothing.
 
 [Project page](https://github.com/gen2brain/veza)
-`, keyOf("New connection"), keyOf("Quick connect"), keyOf("Local shell"), keyOf("Keyboard shortcuts"))
+`, keyOf("New connection"), keyOf("Quick connect"), keyOf("Search connections"), keyOf("Local shell"), keyOf("Keyboard shortcuts"))
 }
 
 func openWelcome() {
