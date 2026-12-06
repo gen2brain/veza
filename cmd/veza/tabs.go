@@ -259,25 +259,13 @@ func openShell(title, command string, n *store.Node) {
 		}
 	}
 
-	if iup.GetAttribute(iup.GetHandle("tabs"), "WID") == "" {
-		term.SetCallback("MAP_CB", iup.MapFunc(func(iup.Ihandle) int {
-			report()
+	term.SetCallback("MAP_CB", iup.MapFunc(func(iup.Ihandle) int {
+		report()
 
-			return iup.DEFAULT
-		}))
-	}
+		return iup.DEFAULT
+	}))
 
 	addSession(s)
-
-	if iup.GetAttribute(term, "WID") != "" {
-		report()
-	}
-}
-
-func fill(view iup.Ihandle) {
-	if iup.GetClassName(view) == "terminal" {
-		view.SetAttributes("VISIBLECOLUMNS=20, VISIBLELINES=4")
-	}
 }
 
 func addSession(s *session) {
@@ -355,7 +343,7 @@ func tabTitle(s *session) string {
 		title = "🔔 " + title
 	}
 
-	return title
+	return literal(title)
 }
 
 func (s *session) compose() {

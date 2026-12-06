@@ -33,6 +33,8 @@ func fillTree() {
 	}
 
 	tree.SetAttribute("DELNODE0", "ALL")
+	tree.SetAttribute("IMAGEBRANCHCOLLAPSED", icon("folder"))
+	tree.SetAttribute("IMAGEBRANCHEXPANDED", icon("folder"))
 	clear(treeNodes)
 	clear(treeKeys)
 
@@ -78,10 +80,7 @@ func addChildren(tree iup.Ihandle, parent *store.Node, parentID int) {
 
 		last = tree.GetInt("LASTADDNODE")
 
-		if n.Kind == store.Group {
-			iup.SetAttributeId(tree, "IMAGE", last, icon("folder"))
-			iup.SetAttributeId(tree, "IMAGEEXPANDED", last, icon("folder"))
-		} else {
+		if n.Kind == store.Connection {
 			iup.SetAttributeId(tree, "IMAGE", last, nodeIcon(n.Resolve().Protocol))
 
 			if n.Favorite {
@@ -391,21 +390,20 @@ func count(n *store.Node) int {
 }
 
 func treeRenaming(ih iup.Ihandle, id int) int {
-	if n := treeNode(id); n != nil {
-		ih.SetAttribute("RENAMETEXT", n.Name)
+	n := treeNode(id)
+	if n == nil || n.Volatile {
+		return iup.IGNORE
 	}
+
+	ih.SetAttribute("RENAMETEXT", n.Name)
 
 	return iup.DEFAULT
 }
 
 func treeRenamed(_ iup.Ihandle, id int, title string) int {
 	n := treeNode(id)
-	if n == nil || n.Volatile || strings.TrimSpace(title) == "" {
-		return iup.IGNORE
-	}
-
-	title = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(title), "★"))
-	if title == "" {
+	title = strings.TrimSpace(title)
+	if n == nil || title == "" {
 		return iup.IGNORE
 	}
 

@@ -59,10 +59,6 @@ func showFind(term iup.Ihandle) {
 
 	text.SetCallback("K_ANY", iup.KAnyFunc(func(_ iup.Ihandle, key int) int {
 		switch key {
-		case iup.K_CR:
-			search("UP")
-
-			return iup.IGNORE
 		case iup.K_ESC:
 			term.SetAttribute("FIND", "")
 			iup.Hide(findDialog)
@@ -77,6 +73,7 @@ func showFind(term iup.Ihandle) {
 	findDialog = iup.Dialog(iup.Hbox(text, up, down, matchCase, found).SetAttributes("NMARGIN=8x8, NGAP=6, ALIGNMENT=ACENTER"))
 	findDialog.SetAttributes("TITLE=Find, RESIZE=NO, MINBOX=NO, MAXBOX=NO")
 	iup.SetAttributeHandle(findDialog, "PARENTDIALOG", iup.GetHandle("dlg"))
+	iup.SetAttributeHandle(findDialog, "DEFAULTENTER", up)
 	findDialog.SetCallback("CLOSE_CB", iup.CloseFunc(func(iup.Ihandle) int {
 		term.SetAttribute("FIND", "")
 		iup.Hide(findDialog)

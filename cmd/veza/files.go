@@ -258,7 +258,7 @@ func newFilePane(title string, files *sftp.Client, dir string, closed func(), ty
 	}
 	p.say = say
 	announce := func(text string) {
-		if settings.Notify && focused == 0 {
+		if settings.Notify && !iup.GetHandle("dlg").GetBool("ACTIVEWINDOW") {
 			notify(title, text, nil, nil)
 		}
 	}

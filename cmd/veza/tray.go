@@ -36,7 +36,7 @@ func nodeMenu(parent *store.Node) []iup.Ihandle {
 	for _, n := range parent.Children {
 		if n.Kind == store.Group {
 			if children := nodeMenu(n); len(children) > 0 {
-				entries = append(entries, iup.Submenu(n.Name, iup.Menu(children...)))
+				entries = append(entries, iup.Submenu(literal(n.Name), iup.Menu(children...)))
 			}
 
 			continue

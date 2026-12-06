@@ -113,6 +113,8 @@ func main() {
 	savedDir = filepath.Join(iup.GetGlobal("DATADIR"), appName, "saved")
 
 	dlg := mainDialog()
+	iup.SetGlobal("PARENTDIALOG", "dlg")
+	iup.SetGlobal("ICON", "appicon")
 	initMainLoop(dlg)
 	initNotify()
 	trackFocus(dlg)

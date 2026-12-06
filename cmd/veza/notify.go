@@ -9,10 +9,7 @@ import (
 
 const silence = 30
 
-var (
-	notifications bool
-	focused       iup.Ihandle
-)
+var notifications bool
 
 func initNotify() {
 	probe := iup.Notify()
@@ -28,13 +25,7 @@ func initNotify() {
 func trackFocus(dlg iup.Ihandle) {
 	dlg.SetCallback("FOCUS_CB", iup.FocusFunc(func(_ iup.Ihandle, focus int) int {
 		if focus != 0 {
-			focused = dlg
-
-			if dlg == iup.GetHandle("dlg") {
-				seen()
-			}
-		} else if focused == dlg {
-			focused = 0
+			seen()
 		}
 
 		return iup.DEFAULT
@@ -45,7 +36,7 @@ func watching(s *session) bool {
 	tabs := iup.GetHandle("tabs")
 	pos := position(s)
 
-	return focused == iup.GetHandle("dlg") && pos >= 0 && pos == tabs.GetInt("VALUEPOS")
+	return iup.GetHandle("dlg").GetBool("ACTIVEWINDOW") && pos >= 0 && pos == tabs.GetInt("VALUEPOS")
 }
 
 const freshColor = "40 120 220"

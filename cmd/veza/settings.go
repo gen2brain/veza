@@ -520,7 +520,12 @@ func showSettings() {
 	}
 
 	iup.SetGlobal("APPEARANCE", strings.ToUpper(settings.Appearance))
-	retint()
+
+	for _, s := range sessions {
+		if iup.GetClassName(s.focus) == "canvas" {
+			s.focus.SetAttribute("KEYBOARDGRAB", yesNo(settings.GrabKeyboard))
+		}
+	}
 
 	if settings.Tray {
 		addTray()

@@ -681,7 +681,7 @@ func chooseFile(title, directory string) string {
 }
 
 func chooseFiles(title, directory, filter, info string) []string {
-	dlg := iup.FileDlg().SetAttributes("DIALOGTYPE=OPEN, SHOWHIDDEN=YES, NOCHANGEDIR=YES, MULTIPLEFILES=YES").SetAttribute("TITLE", title)
+	dlg := iup.FileDlg().SetAttributes("DIALOGTYPE=OPEN, SHOWHIDDEN=YES, NOCHANGEDIR=YES, MULTIPLEFILES=YES, MULTIVALUEPATH=YES").SetAttribute("TITLE", title)
 	dlg.SetAttribute("FILTER", filter)
 	dlg.SetAttribute("FILTERINFO", info)
 
@@ -703,11 +703,10 @@ func chooseFiles(title, directory, filter, info string) []string {
 		return []string{iup.GetAttribute(dlg, "VALUE")}
 	}
 
-	dir := iup.GetAttribute(dlg, "MULTIVALUE0")
 	files := make([]string, 0, count-1)
 
 	for i := 1; i < count; i++ {
-		files = append(files, filepath.Join(dir, iup.GetAttributeId(dlg, "MULTIVALUE", i)))
+		files = append(files, iup.GetAttributeId(dlg, "MULTIVALUE", i))
 	}
 
 	return files

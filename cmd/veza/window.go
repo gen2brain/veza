@@ -30,12 +30,10 @@ func mainDialog() iup.Ihandle {
 	tabs.SetCallback("TABCLOSE_CB", iup.TabCloseFunc(tabClosed))
 	tabs.SetCallback("RIGHTCLICK_CB", iup.RightClickFunc(tabMenu))
 	tabs.SetCallback("REORDER_CB", iup.ReorderFunc(tabReordered))
-	tabs.SetCallback("TABCHANGE_CB", iup.TabChangeFunc(func(_, current, _ iup.Ihandle) int {
-		for _, s := range sessions {
-			if s.view == current {
-				iup.SetFocus(s.focus)
-				looked(s)
-			}
+	tabs.SetCallback("TABCHANGEPOS_CB", iup.TabChangePosFunc(func(_ iup.Ihandle, pos, _ int) int {
+		if pos >= 0 && pos < len(sessions) {
+			iup.SetFocus(sessions[pos].focus)
+			looked(sessions[pos])
 		}
 		updateStatus()
 
@@ -105,7 +103,7 @@ func mainDialog() iup.Ihandle {
 
 	center := iup.Zbox(tabs, emptyArea()).SetHandle("center")
 
-	panes := iup.Split(side, center).SetAttributes("ORIENTATION=VERTICAL, VALUE=220, MINMAX=100:500").SetHandle("split")
+	panes := iup.Split(side, center).SetAttributes("ORIENTATION=VERTICAL, VALUE=220, MINMAX=100:500, AUTOHIDE=YES").SetHandle("split")
 
 	status := iup.Label("").SetAttributes("EXPAND=HORIZONTAL, RASTERSIZE=10x, ELLIPSIS=YES, PADDING=8x4").SetHandle("status")
 
@@ -153,8 +151,12 @@ func menuButton(title string, menu func() iup.Ihandle) iup.Ihandle {
 	return b
 }
 
+func literal(text string) string {
+	return strings.ReplaceAll(text, "&", "&&")
+}
+
 func item(title string, action func()) iup.Ihandle {
-	it := iup.MenuItem(title)
+	it := iup.MenuItem(literal(title))
 	it.SetCallback("ACTION", iup.ActionFunc(func(iup.Ihandle) int {
 		action()
 

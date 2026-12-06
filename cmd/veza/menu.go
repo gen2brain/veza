@@ -148,7 +148,7 @@ func mainMenu() iup.Ihandle {
 func menuTitles() {
 	for _, title := range []string{"Connection", "Edit", "View", "Session", "Help"} {
 		shown := title
-		if settings.MenuKeys && runtime.GOOS != "darwin" {
+		if settings.MenuKeys {
 			shown = "&" + title
 		}
 
@@ -201,6 +201,7 @@ func leave() {
 }
 
 func grabbing(s *session, canvas iup.Ihandle, got func()) {
+	canvas.SetAttribute("KEYBOARDGRAB", yesNo(settings.GrabKeyboard))
 	canvas.SetCallback("KEYBOARDGRAB_CB", iup.KeyboardGrabFunc(func(_ iup.Ihandle, granted int) int {
 		s.keyboard.Store(granted == 1)
 		showStatus()
@@ -208,8 +209,6 @@ func grabbing(s *session, canvas iup.Ihandle, got func()) {
 		return iup.DEFAULT
 	}))
 	canvas.SetCallback("GETFOCUS_CB", iup.GetFocusFunc(func(iup.Ihandle) int {
-		canvas.SetAttribute("KEYBOARDGRAB", yesNo(settings.GrabKeyboard))
-
 		if got != nil {
 			got()
 		}

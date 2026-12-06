@@ -103,7 +103,7 @@ func showStatus() {
 
 	now := time.Now()
 	if now.Before(message.until) {
-		status.SetAttribute("TITLE", message.text)
+		status.SetAttribute("TITLE", literal(message.text))
 
 		return
 	}
@@ -125,7 +125,7 @@ func showStatus() {
 
 	parts = append(parts, fmt.Sprintf("%d open", openSessions()))
 
-	status.SetAttribute("TITLE", strings.Join(parts, "    |    "))
+	status.SetAttribute("TITLE", literal(strings.Join(parts, "    |    ")))
 }
 
 func statusTicker() iup.Ihandle {

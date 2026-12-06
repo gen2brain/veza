@@ -70,7 +70,7 @@ func showDetails(s *session) {
 	for _, row := range facts(s) {
 		cells = append(cells,
 			iup.Label(row[0]).SetAttributes(`FGCOLOR="128 128 128", ALIGNMENT=ALEFT:ATOP`),
-			iup.Label(row[1]).SetAttributes("ALIGNMENT=ALEFT:ATOP"),
+			iup.Label(literal(row[1])).SetAttributes("ALIGNMENT=ALEFT:ATOP"),
 		)
 	}
 
