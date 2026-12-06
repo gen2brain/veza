@@ -75,7 +75,7 @@ func importInto(title, where string, passwords map[string]string, read func() ([
 	fillTree()
 	updateStatus()
 
-	iup.Message(appName, fmt.Sprintf("%d connections were imported into the group \"%s\". %s", leaves(nodes), title, note))
+	iup.Message(appName, fmt.Sprintf("%s imported into the group \"%s\". %s", wasWere(leaves(nodes), "connection"), title, note))
 
 	return true
 }
@@ -94,7 +94,7 @@ func keepImported(passwords map[string]string) string {
 		}
 	}
 
-	return fmt.Sprintf("%d passwords were put into the keyring.", kept)
+	return wasWere(kept, "password") + " put into the keyring."
 }
 
 const (
@@ -183,6 +183,14 @@ func importSources() []importSource {
 			read:    plain(importer.RDPFile),
 		},
 	}
+}
+
+func wasWere(n int, noun string) string {
+	if n == 1 {
+		return plural(n, noun) + " was"
+	}
+
+	return plural(n, noun) + " were"
 }
 
 func plural(n int, noun string) string {
