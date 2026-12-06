@@ -8,8 +8,8 @@ import (
 )
 
 const (
-	tailLimit      = 8192
-	defaultTimeout = 30 * time.Second
+	tailLimit = 8192
+	timeout   = 30 * time.Second
 )
 
 // Rule sends text when a pattern shows up in the output.
@@ -20,8 +20,6 @@ type Rule struct {
 	Send string `json:"send"`
 	// NoEnter leaves out the Enter after Send.
 	NoEnter bool `json:"no_enter,omitempty"`
-	// Timeout is the number of seconds to wait for the pattern; 0 means 30.
-	Timeout int `json:"timeout,omitempty"`
 }
 
 // Matcher runs rules in order over a stream of output.
@@ -73,12 +71,7 @@ func (m *Matcher) Expired() bool {
 		return false
 	}
 
-	limit := defaultTimeout
-	if t := m.rules[m.next].Timeout; t > 0 {
-		limit = time.Duration(t) * time.Second
-	}
-
-	if m.now().Sub(m.started) < limit {
+	if m.now().Sub(m.started) < timeout {
 		return false
 	}
 

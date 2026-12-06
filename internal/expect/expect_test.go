@@ -53,7 +53,7 @@ func TestMatcher(t *testing.T) {
 }
 
 func TestTimeout(t *testing.T) {
-	m, _ := New([]Rule{{Pattern: "never", Send: "x", Timeout: 5}, {Pattern: "later", Send: "y"}})
+	m, _ := New([]Rule{{Pattern: "never", Send: "x"}, {Pattern: "later", Send: "y"}})
 
 	at := time.Now()
 	m.now = func() time.Time { return at }
@@ -63,7 +63,7 @@ func TestTimeout(t *testing.T) {
 		t.Error("expired at once")
 	}
 
-	at = at.Add(4 * time.Second)
+	at = at.Add(29 * time.Second)
 
 	if m.Expired() || m.Done() {
 		t.Error("expired before the timeout")
@@ -139,40 +139,24 @@ func TestConsumedOutput(t *testing.T) {
 }
 
 func TestTimeoutRestarts(t *testing.T) {
-	m, _ := New([]Rule{{Pattern: "a", Send: "1", Timeout: 5}, {Pattern: "b", Send: "2", Timeout: 5}, {Pattern: "c", Send: "3"}})
+	m, _ := New([]Rule{{Pattern: "a", Send: "1"}, {Pattern: "b", Send: "2"}, {Pattern: "c", Send: "3"}})
 
 	at := time.Now()
 	m.now = func() time.Time { return at }
 	m.started = at
 
-	at = at.Add(4 * time.Second)
+	at = at.Add(29 * time.Second)
 	m.Feed([]byte("a"))
 
-	at = at.Add(4 * time.Second)
+	at = at.Add(29 * time.Second)
 
 	if m.Expired() {
-		t.Error("the clock did not restart when the first rule fired")
+		t.Error("the clock did not restart when the first rule fired, or the timeout is shorter than 30 seconds")
 	}
 
 	at = at.Add(time.Second)
 
 	if !m.Expired() {
-		t.Error("not expired exactly at the timeout")
-	}
-
-	d, _ := New([]Rule{{Pattern: "c", Send: "3"}})
-	d.now = func() time.Time { return at }
-	d.started = at
-
-	at = at.Add(29 * time.Second)
-
-	if d.Expired() {
-		t.Error("the default timeout is shorter than 30 seconds")
-	}
-
-	at = at.Add(time.Second)
-
-	if !d.Expired() {
-		t.Error("the default timeout is longer than 30 seconds")
+		t.Error("not expired exactly at 30 seconds")
 	}
 }
