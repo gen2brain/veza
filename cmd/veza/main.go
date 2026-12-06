@@ -118,6 +118,15 @@ func main() {
 	initMainLoop(dlg)
 	initNotify()
 	trackFocus(dlg)
+	iup.SetFunction("CLIPBOARDCHANGED_CB", iup.ClipboardChangedFunc(func() int {
+		for _, s := range sessions {
+			if s.offer != nil {
+				s.offer()
+			}
+		}
+
+		return iup.DEFAULT
+	}))
 	dlg.SetCallback("CLOSE_CB", iup.CloseFunc(func(iup.Ihandle) int {
 		saveState()
 

@@ -35,6 +35,7 @@ type session struct {
 	remote  func() *sshconn.Client
 	play    func(name string)
 	focus   iup.Ihandle
+	offer   func()
 	files   func()
 	act     func(i int)
 

@@ -204,11 +204,12 @@ func openVNC(n *store.Node) {
 
 		return iup.IGNORE
 	}))
-	grabbing(t.session, canvas, func() {
+	t.session.offer = func() {
 		if text, ok := t.copyIn(); ok {
 			t.input(func(c *rfb.Conn) { c.SetClipboard(text) })
 		}
-	})
+	}
+	grabbing(t.session, canvas, t.session.offer)
 
 	addSession(t.session)
 
