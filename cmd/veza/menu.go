@@ -15,6 +15,7 @@ type command struct {
 	mac     string
 	run     func()
 	enabled func() bool
+	appmenu string
 	item    iup.Ihandle
 }
 
@@ -48,6 +49,9 @@ func (c *command) menuItem() iup.Ihandle {
 			c.run()
 		}
 	})
+	if c.appmenu != "" {
+		c.item.SetAttribute("APPMENU", c.appmenu)
+	}
 	commands = append(commands, c)
 
 	return c.item
@@ -91,7 +95,7 @@ func mainMenu() iup.Ihandle {
 		&command{title: "Search connections", key: "Ctrl+Shift+K", mac: "Ctrl+K", run: func() { iup.SetFocus(iup.GetHandle("search")) }},
 		&command{title: "Local shell", key: "Ctrl+Shift+T", mac: "Ctrl+T", run: func() { openShell("Shell", "", nil) }},
 		iup.Separator(),
-		&command{title: "Preferences", key: "Ctrl+,", mac: "Ctrl+,", run: showSettings},
+		&command{title: "Preferences", key: "Ctrl+,", mac: "Ctrl+,", run: showSettings, appmenu: "PREFERENCES"},
 		quitEntry(),
 	)...)
 
@@ -129,7 +133,7 @@ func mainMenu() iup.Ihandle {
 		&command{title: "Welcome", run: openWelcome},
 		&command{title: "Lua scripts", run: openScripts},
 		&command{title: "Keyboard shortcuts", key: "F1", mac: "Ctrl+?", run: showShortcuts},
-		&command{title: "About veza", run: showAbout},
+		&command{title: "About veza", run: showAbout, appmenu: "ABOUT"},
 	)...)
 
 	menu := iup.Menu(
