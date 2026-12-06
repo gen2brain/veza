@@ -21,6 +21,7 @@ import (
 	"github.com/gen2brain/iup-go/iup"
 
 	"github.com/gen2brain/veza/internal/expect"
+	"github.com/gen2brain/veza/internal/prefs"
 	"github.com/gen2brain/veza/internal/script"
 	"github.com/gen2brain/veza/internal/sshconn"
 	"github.com/gen2brain/veza/internal/store"
@@ -889,5 +890,37 @@ func TestListedShells(t *testing.T) {
 
 	if got := quoteArg(`C:\Program Files\Git\bin\bash.exe`); got != `"C:\Program Files\Git\bin\bash.exe"` {
 		t.Errorf("quoteArg = %s", got)
+	}
+}
+
+func TestSchemeColors(t *testing.T) {
+	s := prefs.Scheme{Text: "aaaaaa", Background: "111111"}
+
+	for i := range schemeItems {
+		*schemeColor(&s, i) = hexOf(0, 0, i+1)
+	}
+
+	seen := map[string]bool{s.Text: true, s.Background: true, s.Cursor: true, s.SelectedText: true, s.SelectedBackground: true}
+	for _, c := range s.Colors {
+		seen[c] = true
+	}
+
+	if len(seen) != len(schemeItems) {
+		t.Errorf("%d items share fields: %+v", len(schemeItems)-len(seen), s)
+	}
+
+	plain := prefs.Scheme{Text: "aaaaaa", Background: "111111"}
+	for item, want := range map[int]string{2: "aaaaaa", 3: "111111", 4: "aaaaaa"} {
+		if got := shownColor(plain, item); got != want {
+			t.Errorf("%s shows %s, want %s", schemeItems[item], got, want)
+		}
+	}
+
+	if got := hexOf(255, 184, 108); got != "ffb86c" || rgb(got) != "255 184 108" {
+		t.Errorf("hexOf = %s, rgb = %s", got, rgb(got))
+	}
+
+	if names := namesOf(allSchemes([]prefs.Scheme{{Name: "Mine"}})); names[len(names)-1] != "Mine" || !builtin(names[0]) || builtin("Mine") {
+		t.Errorf("names = %q", names)
 	}
 }

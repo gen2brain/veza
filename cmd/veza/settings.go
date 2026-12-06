@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -273,16 +274,30 @@ func showSettings() {
 	blink := toggle(settings.CursorBlink)
 	autocopy := toggle(settings.CopyOnSelect)
 
+	ownSchemes := slices.Clone(settings.Schemes)
 	colors := iup.List().SetAttributes("DROPDOWN=YES, VISIBLEITEMS=10")
-	colors.SetAttribute("VALUE", 1)
+	listSchemes := func(chosen string) {
+		colors.SetAttribute("REMOVEITEM", "ALL")
+		colors.SetAttribute("VALUE", 1)
 
-	for i, name := range schemeNames() {
-		iup.SetAttributeId(colors, "", i+1, name)
+		for i, name := range namesOf(allSchemes(ownSchemes)) {
+			iup.SetAttributeId(colors, "", i+1, name)
 
-		if name == settings.Scheme {
-			colors.SetAttribute("VALUE", i+1)
+			if name == chosen {
+				colors.SetAttribute("VALUE", i+1)
+			}
 		}
 	}
+
+	listSchemes(settings.Scheme)
+
+	editColors := button("Edit...", func() {
+		chosen := picked(colors, namesOf(allSchemes(ownSchemes)))
+		if edited, name, ok := editSchemes(iup.GetDialog(colors), ownSchemes, chosen, cmp.Or(strings.TrimSpace(iup.GetAttribute(font, "VALUE")), prefs.Default().Font)); ok {
+			ownSchemes = edited
+			listSchemes(name)
+		}
+	})
 
 	backspace := iup.List().SetAttributes(`DROPDOWN=YES, 1="Delete (the usual)", 2="Control+H (old systems)"`)
 	backspace.SetAttribute("VALUE", 1)
@@ -384,7 +399,7 @@ func showSettings() {
 			frame("Local shell", "Program", shell),
 		).SetAttributes("GAP=10")},
 		{"Terminal", "Font, history and cursor of every terminal.", iup.Vbox(
-			frame("Text", "Font", fontPicker(font, prefs.Default().Font), "Colors", colors, "Cursor", cursor, "Cursor blinks", blink),
+			frame("Text", "Font", fontPicker(font, prefs.Default().Font), "Colors", iup.Hbox(colors, editColors).SetAttributes("NGAP=4, ALIGNMENT=ACENTER"), "Cursor", cursor, "Cursor blinks", blink),
 			frame("History", "Lines kept", scrollback, "Jump to the end on new text", scrollOutput, "Jump to the end on a key", scrollKey),
 			frame("Keys and mouse", "Backspace sends", backspace, "Copy when selecting", autocopy, "Clickable links", links, "When the bell rings", bell),
 		).SetAttributes("GAP=10")},
@@ -461,7 +476,8 @@ func showSettings() {
 		next.Cursor = picked(cursor, prefs.Cursors)
 		next.CursorBlink = isOn(blink)
 		next.CopyOnSelect = isOn(autocopy)
-		next.Scheme = picked(colors, schemeNames())
+		next.Schemes = ownSchemes
+		next.Scheme = picked(colors, namesOf(allSchemes(ownSchemes)))
 		next.Backspace = picked(backspace, prefs.Backspaces)
 		next.ScrollOnOutput = isOn(scrollOutput)
 		next.ScrollOnKey = isOn(scrollKey)

@@ -80,6 +80,8 @@ type Prefs struct {
 	CopyOnSelect bool `json:"copy_on_select"`
 	// Scheme names the colors of a terminal; empty takes the default ones.
 	Scheme string `json:"scheme"`
+	// Schemes are the color schemes made by the user, offered after the built-in ones.
+	Schemes []Scheme `json:"schemes,omitempty"`
 	// Backspace is the byte the Backspace key sends: del or bs.
 	Backspace string `json:"backspace"`
 	// ScrollOnOutput and ScrollOnKey bring a terminal back to its last line when text arrives or a key is pressed.
@@ -106,6 +108,17 @@ type Prefs struct {
 
 	// Variables are the values <GV:name> stands for.
 	Variables map[string]string `json:"variables,omitempty"`
+}
+
+// Scheme is a named set of terminal colors written as "rrggbb"; empty ones are left to the terminal.
+type Scheme struct {
+	Name               string     `json:"name"`
+	Text               string     `json:"text"`
+	Background         string     `json:"background"`
+	Cursor             string     `json:"cursor,omitempty"`
+	SelectedText       string     `json:"selected_text,omitempty"`
+	SelectedBackground string     `json:"selected_background,omitempty"`
+	Colors             [16]string `json:"colors"`
 }
 
 func defaultFont(goos string) string {
