@@ -21,7 +21,15 @@ Features
 * Lua scripts: on connect, from the menus, over a whole group, with hooks, timers and custom menu actions
 * Reconnect, session logs, desktop notifications, favorites, search, keyboard shortcuts, a tray icon, start at login
 * Imports from Ásbrú and PAC Manager, mRemoteNG, MobaXterm, RDCMan, Remote Desktop files, PuTTY, Remmina and OpenSSH config files
-* Linux, Windows and macOS
+
+Download
+--------
+
+Binaries for Linux, Windows and macOS are on the [releases](https://github.com/gen2brain/veza/releases/latest) page:
+
+* Linux: x86_64 and aarch64, with GTK3 or Qt 6
+* Windows: x86_64, Win32 or WinUI 3 (WinUI needs the Windows App Runtime)
+* macOS: Apple Silicon and Intel, signed and notarized
 
 Install
 -------
@@ -48,6 +56,7 @@ end
 ```
 
 See [SCRIPTS.md](SCRIPTS.md) for the complete reference.
+Expect rules, macros, local commands and variables are described in [AUTOMATION.md](AUTOMATION.md).
 
 License
 -------
