@@ -14,7 +14,7 @@ require (
 	github.com/gen2brain/oss v0.3.0
 	github.com/gen2brain/pngn v0.1.3
 	github.com/gen2brain/pulse v0.1.0
-	github.com/gen2brain/rdp v0.1.0
+	github.com/gen2brain/rdp v0.1.1
 	github.com/gen2brain/rfb v0.1.0
 	github.com/gen2brain/secret v0.1.0
 	github.com/gen2brain/wasapi v0.1.1
