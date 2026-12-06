@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 
 	"github.com/gen2brain/iup-go/iup"
 
@@ -13,13 +12,8 @@ import (
 )
 
 type windowState struct {
-	X         int  `json:"x"`
-	Y         int  `json:"y"`
-	Width     int  `json:"width"`
-	Height    int  `json:"height"`
-	Maximized bool `json:"maximized"`
-	Tree      int  `json:"tree"`
-	TreeOff   bool `json:"tree_hidden"`
+	Tree    int  `json:"tree"`
+	TreeOff bool `json:"tree_hidden"`
 }
 
 type appState struct {
@@ -78,105 +72,61 @@ func nodeByID(id string) *store.Node {
 	return nil
 }
 
-func windowSize() string {
-	if runtime.GOOS == "windows" {
-		return "RASTERSIZE"
+const mainWindow = "MainWindow"
+
+var windowConfig iup.Ihandle
+
+func loadWindowConfig() {
+	windowConfig = iup.Config()
+	if settings.RememberWindow {
+		iup.ConfigLoad(windowConfig)
 	}
 
-	return "CLIENTSIZE"
-}
+	if iup.ConfigGetVariableInt(windowConfig, mainWindow, "Width") == 0 {
+		width, height := 1100, 720
 
-func currentWindow() windowState {
-	dlg := iup.GetHandle("dlg")
-	split := iup.GetHandle("split")
+		var sw, sh int
+		if _, err := fmt.Sscanf(iup.GetGlobal("SCREENSIZE"), "%dx%d", &sw, &sh); err == nil && sw > 0 && sh > 0 {
+			width, height = min(width, sw*8/10), min(height, sh*8/10)
+		}
 
-	w := windowState{Maximized: dlg.GetBool("MAXIMIZED")}
-	fmt.Sscanf(iup.GetAttribute(dlg, "SCREENPOSITION"), "%d,%d", &w.X, &w.Y)
-	fmt.Sscanf(iup.GetAttribute(dlg, windowSize()), "%dx%d", &w.Width, &w.Height)
-
-	w.Tree = split.GetInt("VALUE")
-	if treeWidth != 0 {
-		w.Tree, w.TreeOff = treeWidth, true
+		iup.ConfigSetVariableInt(windowConfig, mainWindow, "Width", width)
+		iup.ConfigSetVariableInt(windowConfig, mainWindow, "Height", height)
+		iup.ConfigSetVariableInt(windowConfig, mainWindow, "Maximized", 0)
 	}
-
-	return w
 }
 
 func saveState() {
 	s := loadState()
 
 	if dlg := iup.GetHandle("dlg"); settings.RememberWindow && dlg.GetBool("VISIBLE") {
-		w := currentWindow()
-		if w.Maximized && s.Window.Width > 0 {
-			w.X, w.Y, w.Width, w.Height = s.Window.X, s.Window.Y, s.Window.Width, s.Window.Height
-		}
+		iup.ConfigDialogClosed(windowConfig, dlg, mainWindow)
+		iup.ConfigSave(windowConfig)
 
-		s.Window = w
+		s.Window = windowState{Tree: iup.GetHandle("split").GetInt("VALUE")}
+		if treeWidth != 0 {
+			s.Window = windowState{Tree: treeWidth, TreeOff: true}
+		}
 	}
 
 	s.Open = openIDs()
 	s.save()
 }
 
-func clampToScreens(x, y int) (int, int) {
-	var left, top, width, height int
-
-	if iup.GetGlobal("MONITORSCOUNT") != "1" {
-		fmt.Sscanf(iup.GetGlobal("VIRTUALSCREEN"), "%d %d %d %d", &left, &top, &width, &height)
-	} else {
-		fmt.Sscanf(iup.GetGlobal("SCREENSIZE"), "%dx%d", &width, &height)
-	}
-
-	if x < left || x > left+width {
-		x = left
-	}
-
-	if y < top || y > top+height {
-		y = top
-	}
-
-	return x, y
-}
-
 func showMain(dlg iup.Ihandle, s appState, hidden bool) {
-	w := s.Window
-
-	if !settings.RememberWindow || w.Width < 200 || w.Height < 150 {
-		if hidden {
-			iup.Map(dlg)
-		} else {
-			iup.Show(dlg)
-		}
-
-		return
+	if s.Window.Tree > 0 {
+		iup.GetHandle("split").SetAttribute("VALUE", s.Window.Tree)
 	}
 
-	if runtime.GOOS != "windows" {
+	if hidden {
 		iup.Map(dlg)
+	} else {
+		iup.ConfigDialogShow(windowConfig, dlg, mainWindow)
 	}
 
-	dlg.SetAttribute(windowSize(), fmt.Sprintf("%dx%d", w.Width, w.Height))
-
-	if w.Tree > 0 {
-		iup.GetHandle("split").SetAttribute("VALUE", w.Tree)
-	}
-
-	switch {
-	case hidden:
-		iup.Map(dlg)
-	case w.Maximized:
-		dlg.SetAttribute("PLACEMENT", "MAXIMIZED")
-		iup.Show(dlg)
-	default:
-		x, y := clampToScreens(w.X, w.Y)
-		iup.ShowXY(dlg, x, y)
-	}
-
-	iup.SetAttribute(dlg, "USERSIZE", nil)
-
-	if w.TreeOff {
+	if s.Window.TreeOff {
 		toggleConnections()
-		treeWidth = w.Tree
+		treeWidth = s.Window.Tree
 	}
 }
 

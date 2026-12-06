@@ -144,6 +144,7 @@ func main() {
 	}
 
 	hidden := atLogin && settings.StartHidden && settings.Tray
+	loadWindowConfig()
 	showMain(dlg, state, hidden)
 
 	fillTree()

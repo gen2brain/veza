@@ -10,8 +10,12 @@ var tray iup.Ihandle
 
 func showWindow() {
 	dlg := iup.GetHandle("dlg")
-	dlg.SetAttribute("HIDETASKBAR", "NO")
-	iup.Show(dlg)
+	if dlg.GetBool("VISIBLE") {
+		dlg.SetAttribute("HIDETASKBAR", "NO")
+		iup.Show(dlg)
+	} else {
+		iup.ConfigDialogShow(windowConfig, dlg, mainWindow)
+	}
 	dlg.SetAttribute("BRINGFRONT", "YES")
 }
 
