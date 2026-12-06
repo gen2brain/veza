@@ -936,6 +936,14 @@ func (t *streamTab) toggleFiles() {
 				pane.host, pane.pinned = host, true
 			}
 
+			pane.follow.SetCallback("ACTION", iup.ToggleActionFunc(func(_ iup.Ihandle, state int) int {
+				if dir := iup.GetAttribute(t.term, "CURRENTDIR"); state == 1 && dir != "" {
+					pane.track(dir, iup.GetAttribute(t.term, "CURRENTHOST"))
+				}
+
+				return iup.DEFAULT
+			}))
+
 			t.pane = pane
 
 			iup.Append(t.holder, pane.box)
