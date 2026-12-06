@@ -511,6 +511,12 @@ func (t *rdpTab) run(ctx context.Context, n *store.Node, hops []*store.Node, kno
 	}
 
 	if err := c.Connect(); err != nil {
+		if errors.Is(err, context.Canceled) {
+			t.say("Canceled.")
+
+			return displayFailed
+		}
+
 		if !unreachable(err) {
 			t.prove(false)
 		}
