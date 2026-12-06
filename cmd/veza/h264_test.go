@@ -20,6 +20,7 @@ import (
 	"github.com/gen2brain/hwdec"
 	"github.com/gen2brain/iup-go/iup"
 
+	"github.com/gen2brain/veza/internal/expect"
 	"github.com/gen2brain/veza/internal/script"
 	"github.com/gen2brain/veza/internal/sshconn"
 	"github.com/gen2brain/veza/internal/store"
@@ -823,6 +824,41 @@ func TestShellQuote(t *testing.T) {
 	} {
 		if got := shellQuote(in); got != want {
 			t.Errorf("%q: %s, want %s", in, got, want)
+		}
+	}
+}
+
+func TestTemplates(t *testing.T) {
+	prompts := map[string][]string{
+		"Arista: enable and no paging":             {"switch>", "switch#"},
+		"Juniper: no paging":                       {"admin@router> "},
+		"Huawei: no paging":                        {"<HUAWEI>"},
+		"HPE Aruba: skip the banner and no paging": {"Press any key to continue", "switch# "},
+		"MikroTik: decline the license question":   {"Do you want to see the software license? [Y/n]: "},
+	}
+
+	for _, tp := range templates {
+		rules, err := store.ParseExpect(strings.Join(tp.rules, "\n"))
+		if err != nil || len(rules) != len(tp.rules) {
+			t.Errorf("%s: %v", tp.name, err)
+
+			continue
+		}
+
+		outputs, ok := prompts[tp.name]
+		if !ok {
+			continue
+		}
+
+		m, _ := expect.New(rules)
+		for i, out := range outputs {
+			if sent := m.Feed([]byte(out)); len(sent) != 1 {
+				t.Errorf("%s: prompt %d %q answered %q", tp.name, i+1, out, sent)
+			}
+		}
+
+		if !m.Done() {
+			t.Errorf("%s: rules left after the prompts", tp.name)
 		}
 	}
 }

@@ -16,6 +16,11 @@ var templates = []template{
 	{"Login and password prompts", []string{`(?i)(login|username):\s*$ => <USER>`, `(?i)password:\s*$ => <PASS>`}},
 	{"Become root with sudo", []string{`[$#>] ?$ => sudo -i`, `(?i)\[sudo\].*:\s*$ => <PASS>`}},
 	{"Cisco: enable and no paging", []string{`>\s*$ => enable`, `(?i)password:\s*$ => <PASS>`, `#\s*$ => terminal length 0`}},
+	{"Arista: enable and no paging", []string{`>\s*$ => enable`, `#\s*$ => terminal length 0`}},
+	{"Juniper: no paging", []string{`>\s*$ => set cli screen-length 0`}},
+	{"Huawei: no paging", []string{`>\s*$ => screen-length 0 temporary`}},
+	{"HPE Aruba: skip the banner and no paging", []string{`(?i)press any key to continue =>`, `#\s*$ => no page`}},
+	{"MikroTik: decline the license question", []string{`(?i)software license\? \[y/n\]:?\s*$ => n`}},
 	{"Accept a yes/no question", []string{`\(yes/no(/\[fingerprint\])?\)\?\s*$ => yes`}},
 }
 

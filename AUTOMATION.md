@@ -65,8 +65,8 @@ Press RETURN to get started =>
 
 The text takes variables. `<PASS>` and `<ASK:...>` are asked for when the rule fires, not when connecting.
 
-*Insert a template...* adds ready rules for common prompts: a password, a login and a password, sudo, Cisco
-`enable`, and a yes/no question.
+*Insert a template...* adds ready rules for common prompts: a password, a login and a password, sudo, a yes/no
+question, and the first steps on Cisco, Arista, Juniper, Huawei, HPE Aruba and MikroTik devices.
 
 Patterns
 --------
