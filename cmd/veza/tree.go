@@ -32,6 +32,7 @@ func fillTree() {
 		}
 	}
 
+	tree.SetAttribute("AUTOREDRAW", "NO")
 	tree.SetAttribute("DELNODE0", "ALL")
 	tree.SetAttribute("IMAGEBRANCHCOLLAPSED", icon("folder"))
 	tree.SetAttribute("IMAGEBRANCHEXPANDED", icon("folder"))
@@ -51,6 +52,8 @@ func fillTree() {
 			}
 		}
 	}
+
+	tree.SetAttribute("AUTOREDRAW", "YES")
 
 	if id := treeID(selected); id >= 0 {
 		tree.SetAttribute("VALUE", id)
