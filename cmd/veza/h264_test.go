@@ -862,3 +862,32 @@ func TestTemplates(t *testing.T) {
 		}
 	}
 }
+
+func TestListedShells(t *testing.T) {
+	dir := t.TempDir()
+
+	bash := filepath.Join(dir, "bash")
+	if err := os.WriteFile(bash, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	link := filepath.Join(dir, "bin-bash")
+	if err := os.Symlink(bash, link); err != nil {
+		t.Skip(err)
+	}
+
+	text := "# /etc/shells\n\n" + bash + "\n" + link + "\n/nonexistent/zsh\n  " + bash + "  \n"
+	exists := func(path string) bool {
+		_, err := os.Stat(path)
+
+		return err == nil
+	}
+
+	if got := listedShells(text, exists); !slices.Equal(got, []string{bash}) {
+		t.Errorf("listedShells = %q", got)
+	}
+
+	if got := quoteArg(`C:\Program Files\Git\bin\bash.exe`); got != `"C:\Program Files\Git\bin\bash.exe"` {
+		t.Errorf("quoteArg = %s", got)
+	}
+}

@@ -1,9 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -248,7 +252,7 @@ func openShell(title, command string, n *store.Node) {
 		return iup.DEFAULT
 	}))
 
-	if command == "" {
+	if command = cmp.Or(command, settings.Shell); command == "" {
 		term.SetAttribute("EXEC", nil)
 	} else {
 		term.SetAttribute("EXEC", command)
@@ -594,4 +598,78 @@ func sessionEntries(s *session) []iup.Ihandle {
 	entries = append(entries, item(withKey("Details"), func() { showDetails(s) }), item(withKey("Close"), func() { closeAsked(s) }))
 
 	return entries
+}
+
+func systemShell() string {
+	if runtime.GOOS == "windows" {
+		return cmp.Or(os.Getenv("COMSPEC"), "cmd.exe")
+	}
+
+	return cmp.Or(os.Getenv("SHELL"), "/bin/sh")
+}
+
+func installedShells() []string {
+	if runtime.GOOS != "windows" {
+		data, _ := os.ReadFile("/etc/shells")
+
+		return listedShells(string(data), func(path string) bool {
+			info, err := os.Stat(path)
+
+			return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
+		})
+	}
+
+	var out []string
+
+	for _, name := range []string{"cmd.exe", "powershell.exe", "pwsh.exe", "wsl.exe"} {
+		if path, err := exec.LookPath(name); err == nil {
+			out = append(out, quoteArg(path))
+		}
+	}
+
+	for _, dir := range []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramW6432")} {
+		bash := filepath.Join(dir, "Git", "bin", "bash.exe")
+		if _, err := os.Stat(bash); dir == "" || err != nil {
+			continue
+		}
+
+		if entry := quoteArg(bash) + " --login -i"; !slices.Contains(out, entry) {
+			out = append(out, entry)
+		}
+	}
+
+	return out
+}
+
+func listedShells(text string, usable func(string) bool) []string {
+	var out []string
+
+	seen := map[string]bool{}
+
+	for line := range strings.Lines(text) {
+		path := strings.TrimSpace(line)
+		if path == "" || strings.HasPrefix(path, "#") || !usable(path) {
+			continue
+		}
+
+		target := path
+		if resolved, err := filepath.EvalSymlinks(path); err == nil {
+			target = resolved
+		}
+
+		if !seen[target] {
+			seen[target] = true
+			out = append(out, quoteArg(path))
+		}
+	}
+
+	return out
+}
+
+func quoteArg(path string) string {
+	if strings.ContainsRune(path, ' ') {
+		return `"` + path + `"`
+	}
+
+	return path
 }

@@ -250,6 +250,15 @@ func showSettings() {
 	menuKeys.SetAttribute("TIP", "Alt+C, Alt+E, Alt+V, Alt+S and Alt+H then open the menus instead of reaching the terminal")
 	quickProtocol := labeled([]string{"SSH", "Telnet", "RDP", "VNC"}, prefs.QuickProtocols, settings.QuickProtocol)
 	quickProtocol.SetAttribute("TIP", "What user@host in the quick connect field opens; rdp://, vnc://, telnet:// or ssh:// in front choose another")
+
+	shell := iup.List().SetAttributes("DROPDOWN=YES, EDITBOX=YES, VISIBLEITEMS=8, VISIBLECOLUMNS=24")
+	for i, path := range installedShells() {
+		iup.SetAttributeId(shell, "", i+1, path)
+	}
+
+	shell.SetAttribute("CUEBANNER", systemShell())
+	shell.SetAttribute("VALUE", settings.Shell)
+
 	bell := labeled([]string{"Nothing", "A short sound", "A mark on the tab", "A desktop notification"}, prefs.Bells, settings.Bell)
 	bell.SetAttribute("TIP", "The mark and the notification are only given for a tab that is not in view")
 	hardwareVideo := toggle(settings.HardwareVideo)
@@ -355,6 +364,7 @@ func showSettings() {
 		scrollOutput: "While you read the history, new text brings the view back to the last line.",
 		links:        "Addresses in the text are underlined; Ctrl and a click opens them.",
 		keepalive:    "Seconds between the small messages that keep an idle SSH connection open; 0 sends none.",
+		shell:        "The program Local shell runs, with its arguments. Empty runs the system's shell.",
 		logs:         "Where session logs are written when a connection has its session log on.",
 		keepassKey:   "Only when the database is opened with a key file, alone or together with the password.",
 	} {
@@ -371,6 +381,7 @@ func showSettings() {
 				"Show", startPage, "Reopen the tabs of the last run", restoreTabs),
 			frame("Closing", "Ask before closing sessions", confirmClose, "Ask before closing a connected tab", confirmTab),
 			frame("Quick connect", "Protocol", quickProtocol),
+			frame("Local shell", "Program", shell),
 		).SetAttributes("GAP=10")},
 		{"Terminal", "Font, history and cursor of every terminal.", iup.Vbox(
 			frame("Text", "Font", fontPicker(font, prefs.Default().Font), "Colors", colors, "Cursor", cursor, "Cursor blinks", blink),
@@ -440,6 +451,7 @@ func showSettings() {
 		next.RememberWindow = isOn(rememberWindow)
 		next.MenuKeys = isOn(menuKeys)
 		next.QuickProtocol = picked(quickProtocol, prefs.QuickProtocols)
+		next.Shell = strings.TrimSpace(iup.GetAttribute(shell, "VALUE"))
 		next.Bell = picked(bell, prefs.Bells)
 		next.HardwareVideo = isOn(hardwareVideo)
 		next.GrabKeyboard = isOn(grabKeyboard)

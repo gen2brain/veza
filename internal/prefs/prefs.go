@@ -57,6 +57,8 @@ type Prefs struct {
 	RememberWindow bool `json:"remember_window"`
 	// QuickProtocol is the protocol of a quick connect address that names none: ssh, telnet, rdp or vnc.
 	QuickProtocol string `json:"quick_protocol"`
+	// Shell is the command of the local shell; empty runs the system's.
+	Shell string `json:"shell,omitempty"`
 	// Bell is what a bell in a terminal does: off, sound, mark or notify.
 	Bell string `json:"bell"`
 	// HardwareVideo decodes the video of remote desktops with the graphics hardware when it can.
