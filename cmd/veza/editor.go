@@ -262,6 +262,7 @@ func editNode(n, parent *store.Node) bool {
 		iup.SetAttributeId(baud, "", i+1, b)
 	}
 
+	baud.SetAttribute("CUEBANNER", cmp.Or(inherited.Baud, serial.DefaultBaud))
 	if n.Baud != 0 {
 		baud.SetAttribute("VALUE", n.Baud)
 	}
