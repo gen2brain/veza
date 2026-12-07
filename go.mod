@@ -9,7 +9,7 @@ require (
 	github.com/gen2brain/h264 v0.1.3
 	github.com/gen2brain/hwdec v0.1.1
 	github.com/gen2brain/hwdec/vaapi v0.1.0
-	github.com/gen2brain/iup-go/iup v0.41.1
+	github.com/gen2brain/iup-go/iup v0.42.0
 	github.com/gen2brain/jpegn v0.7.2
 	github.com/gen2brain/oss v0.3.0
 	github.com/gen2brain/pngn v0.1.3
