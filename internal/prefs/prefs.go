@@ -89,6 +89,8 @@ type Prefs struct {
 	ScrollOnKey    bool `json:"scroll_on_key"`
 	// Links makes addresses in terminal text clickable.
 	Links bool `json:"links"`
+	// Images shows pictures that programs send with the Kitty graphics protocol or sixel.
+	Images bool `json:"images"`
 
 	// Keepalive is the number of seconds between SSH keepalive requests; 0 sends none.
 	Keepalive int `json:"keepalive"`
@@ -149,6 +151,7 @@ func Default() Prefs {
 		ScrollOnOutput: true,
 		ScrollOnKey:    true,
 		Links:          true,
+		Images:         true,
 		Keepalive:      30,
 		RememberWindow: true,
 		QuickProtocol:  "ssh",

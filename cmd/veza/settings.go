@@ -82,6 +82,7 @@ func styleTerminal(term iup.Ihandle, n *store.Node) {
 	term.SetAttribute("SCROLLONOUTPUT", yesNo(settings.ScrollOnOutput))
 	term.SetAttribute("SCROLLONKEY", yesNo(settings.ScrollOnKey))
 	term.SetAttribute("DETECTLINKS", yesNo(settings.Links))
+	term.SetAttribute("GRAPHICS", yesNo(settings.Images))
 	paint(term, scheme)
 }
 
@@ -309,6 +310,7 @@ func showSettings() {
 	scrollOutput := toggle(settings.ScrollOnOutput)
 	scrollKey := toggle(settings.ScrollOnKey)
 	links := toggle(settings.Links)
+	images := toggle(settings.Images)
 
 	keepalive := number(settings.Keepalive, 0, 3600)
 	logs := iup.Text().SetAttributes("VISIBLECOLUMNS=28").SetAttribute("VALUE", settings.LogDir).
@@ -378,6 +380,7 @@ func showSettings() {
 		backspace:    "Most systems expect Delete (0x7F). Some old devices want Control+H (0x08); Ctrl+Backspace sends the other one.",
 		scrollOutput: "While you read the history, new text brings the view back to the last line.",
 		links:        "Addresses in the text are underlined; Ctrl and a click opens them.",
+		images:       "Pictures sent by programs such as chafa, timg or image previews in file managers (Kitty graphics and sixel).",
 		keepalive:    "Seconds between the small messages that keep an idle SSH connection open; 0 sends none.",
 		shell:        "The program Local shell runs, with its arguments. Empty runs the system's shell.",
 		logs:         "Where session logs are written when a connection has its session log on.",
@@ -399,7 +402,7 @@ func showSettings() {
 			frame("Local shell", "Program", shell),
 		).SetAttributes("GAP=10")},
 		{"Terminal", "Font, history and cursor of every terminal.", iup.Vbox(
-			frame("Text", "Font", fontPicker(font, prefs.Default().Font), "Colors", iup.Hbox(colors, editColors).SetAttributes("NGAP=4, ALIGNMENT=ACENTER"), "Cursor", cursor, "Cursor blinks", blink),
+			frame("Text", "Font", fontPicker(font, prefs.Default().Font), "Colors", iup.Hbox(colors, editColors).SetAttributes("NGAP=4, ALIGNMENT=ACENTER"), "Cursor", cursor, "Cursor blinks", blink, "Show images", images),
 			frame("History", "Lines kept", scrollback, "Jump to the end on new text", scrollOutput, "Jump to the end on a key", scrollKey),
 			frame("Keys and mouse", "Backspace sends", backspace, "Copy when selecting", autocopy, "Clickable links", links, "When the bell rings", bell),
 		).SetAttributes("GAP=10")},
@@ -482,6 +485,7 @@ func showSettings() {
 		next.ScrollOnOutput = isOn(scrollOutput)
 		next.ScrollOnKey = isOn(scrollKey)
 		next.Links = isOn(links)
+		next.Images = isOn(images)
 		next.Keepalive, _ = strconv.Atoi(iup.GetAttribute(keepalive, "VALUE"))
 		next.LogDir = strings.TrimSpace(iup.GetAttribute(logs, "VALUE"))
 		next.KeePassFile = strings.TrimSpace(iup.GetAttribute(keepassFile, "VALUE"))
