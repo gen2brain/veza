@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/gen2brain/veza/internal/expect"
@@ -77,7 +78,7 @@ func TestSaveOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if info, err := os.Stat(s.path); err != nil || info.Mode().Perm() != 0o600 {
+	if info, err := os.Stat(s.path); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Errorf("file mode: %v, %v", info.Mode(), err)
 	}
 

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -709,7 +710,7 @@ func TestHostKeys(t *testing.T) {
 	}
 
 	data, _ := os.ReadFile(keys.Path)
-	if info, _ := os.Stat(keys.Path); info == nil || info.Mode().Perm() != 0o600 || strings.Count(string(data), "\n") != 1 {
+	if info, _ := os.Stat(keys.Path); info == nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 || strings.Count(string(data), "\n") != 1 {
 		t.Errorf("known_hosts: %q", data)
 	}
 
@@ -1240,6 +1241,14 @@ func TestX11Forwarding(t *testing.T) {
 	}
 }
 
+func remote(local string) string {
+	if runtime.GOOS == "windows" {
+		return "/" + filepath.ToSlash(local)
+	}
+
+	return local
+}
+
 func TestFiles(t *testing.T) {
 	s := startServer(t, nil)
 	cfg, _, _ := s.config2(t)
@@ -1254,11 +1263,11 @@ func TestFiles(t *testing.T) {
 
 	dir := filepath.Join(t.TempDir(), "sub")
 
-	if err := files.Mkdir(dir); err != nil {
+	if err := files.Mkdir(remote(dir)); err != nil {
 		t.Fatal(err)
 	}
 
-	f, err := files.Create(filepath.Join(dir, "note.txt"))
+	f, err := files.Create(remote(filepath.Join(dir, "note.txt")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1266,7 +1275,7 @@ func TestFiles(t *testing.T) {
 	f.Write([]byte("through sftp"))
 	f.Close()
 
-	list, err := files.ReadDir(dir)
+	list, err := files.ReadDir(remote(dir))
 	if err != nil || len(list) != 1 || list[0].Name() != "note.txt" || list[0].Size() != 12 {
 		t.Fatalf("listing: %v, %v", list, err)
 	}
@@ -1285,7 +1294,7 @@ func TestFiles(t *testing.T) {
 	os.WriteFile(filepath.Join(local, "deep", "er", "big.bin"), big, 0o600)
 
 	ctx := context.Background()
-	remote := filepath.Join(dir, "up")
+	up := filepath.Join(dir, "up")
 	seen := map[string]int64{}
 
 	total := int64(len(big)) + 3 + 10
@@ -1296,7 +1305,7 @@ func TestFiles(t *testing.T) {
 
 	var last int64
 
-	if err := Upload(ctx, files, local, remote, func(name string, done int64) {
+	if err := Upload(ctx, files, local, remote(up), func(name string, done int64) {
 		if done < last {
 			t.Errorf("upload progress went back at %s: %d after %d", name, done, last)
 		}
@@ -1310,15 +1319,15 @@ func TestFiles(t *testing.T) {
 		t.Errorf("upload progress: %d of %d, %v", last, total, seen)
 	}
 
-	if n, err := RemoteSize(ctx, files, remote); err != nil || n != total {
+	if n, err := RemoteSize(ctx, files, remote(up)); err != nil || n != total {
 		t.Errorf("remote size: %d, %v", n, err)
 	}
 
-	if n, err := RemoteSize(ctx, files, filepath.Join(remote, "top.txt")); err != nil || n != 3 {
+	if n, err := RemoteSize(ctx, files, remote(filepath.Join(up, "top.txt"))); err != nil || n != 3 {
 		t.Errorf("remote size of a file: %d, %v", n, err)
 	}
 
-	if info, err := os.Stat(filepath.Join(remote, "deep", "run.sh")); err != nil || info.Mode().Perm() != 0o755 {
+	if info, err := os.Stat(filepath.Join(up, "deep", "run.sh")); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o755 {
 		t.Errorf("uploaded mode: %v, %v", info, err)
 	}
 
@@ -1327,7 +1336,7 @@ func TestFiles(t *testing.T) {
 
 	last = 0
 
-	if err := Download(ctx, files, remote, back, func(name string, done int64) {
+	if err := Download(ctx, files, remote(up), back, func(name string, done int64) {
 		if done < last {
 			t.Errorf("download progress went back at %s: %d after %d", name, done, last)
 		}
@@ -1345,7 +1354,7 @@ func TestFiles(t *testing.T) {
 		t.Errorf("round trip of the large file: %d bytes, %v", len(data), err)
 	}
 
-	if info, err := os.Stat(filepath.Join(back, "deep", "run.sh")); err != nil || info.Mode().Perm() != 0o755 {
+	if info, err := os.Stat(filepath.Join(back, "deep", "run.sh")); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o755 {
 		t.Errorf("downloaded mode: %v, %v", info, err)
 	}
 
@@ -1355,7 +1364,7 @@ func TestFiles(t *testing.T) {
 
 	single := filepath.Join(t.TempDir(), "one.txt")
 
-	if err := Download(ctx, files, filepath.Join(remote, "top.txt"), single, nil); err != nil {
+	if err := Download(ctx, files, remote(filepath.Join(up, "top.txt")), single, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1366,18 +1375,18 @@ func TestFiles(t *testing.T) {
 	stopped, cancel := context.WithCancel(ctx)
 	cancel()
 
-	if err := Download(stopped, files, remote, filepath.Join(t.TempDir(), "never"), nil); !errors.Is(err, context.Canceled) {
+	if err := Download(stopped, files, remote(up), filepath.Join(t.TempDir(), "never"), nil); !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled download: %v", err)
 	}
 
-	if err := Upload(stopped, files, local, filepath.Join(dir, "never"), nil); !errors.Is(err, context.Canceled) {
+	if err := Upload(stopped, files, local, remote(filepath.Join(dir, "never")), nil); !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled upload: %v", err)
 	}
 
 	halfway, stop := context.WithCancel(ctx)
 	partial := filepath.Join(t.TempDir(), "partial.bin")
 
-	if err := Download(halfway, files, filepath.Join(remote, "deep", "er", "big.bin"), partial, func(string, int64) { stop() }); !errors.Is(err, context.Canceled) {
+	if err := Download(halfway, files, remote(filepath.Join(up, "deep", "er", "big.bin")), partial, func(string, int64) { stop() }); !errors.Is(err, context.Canceled) {
 		t.Errorf("download stopped halfway: %v", err)
 	}
 
@@ -1387,7 +1396,7 @@ func TestFiles(t *testing.T) {
 
 	halfway, stop = context.WithCancel(ctx)
 
-	if err := Upload(halfway, files, filepath.Join(local, "deep", "er", "big.bin"), filepath.Join(dir, "partial.bin"), func(string, int64) { stop() }); !errors.Is(err, context.Canceled) {
+	if err := Upload(halfway, files, filepath.Join(local, "deep", "er", "big.bin"), remote(filepath.Join(dir, "partial.bin")), func(string, int64) { stop() }); !errors.Is(err, context.Canceled) {
 		t.Errorf("upload stopped halfway: %v", err)
 	}
 
@@ -1395,11 +1404,11 @@ func TestFiles(t *testing.T) {
 		t.Errorf("a stopped upload left its file: %v", err)
 	}
 
-	if _, err := RemoteSize(stopped, files, remote); !errors.Is(err, context.Canceled) {
+	if _, err := RemoteSize(stopped, files, remote(up)); !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled size: %v", err)
 	}
 
-	if err := Remove(stopped, files, remote); !errors.Is(err, context.Canceled) {
+	if err := Remove(stopped, files, remote(up)); !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled removal: %v", err)
 	}
 
@@ -1407,19 +1416,19 @@ func TestFiles(t *testing.T) {
 		t.Error("size of what is not there")
 	}
 
-	if err := Remove(ctx, files, remote); err != nil {
+	if err := Remove(ctx, files, remote(up)); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := os.Stat(remote); !os.IsNotExist(err) {
+	if _, err := os.Stat(up); !os.IsNotExist(err) {
 		t.Errorf("after the removal: %v", err)
 	}
 
-	if err := Remove(ctx, files, filepath.Join(dir, "note.txt")); err != nil {
+	if err := Remove(ctx, files, remote(filepath.Join(dir, "note.txt"))); err != nil {
 		t.Error(err)
 	}
 
-	if err := Remove(ctx, files, filepath.Join(dir, "nothing")); err == nil {
+	if err := Remove(ctx, files, remote(filepath.Join(dir, "nothing"))); err == nil {
 		t.Error("removed what is not there")
 	}
 
@@ -1430,13 +1439,13 @@ func TestFiles(t *testing.T) {
 
 	halfway, stop = context.WithCancel(ctx)
 
-	if err := Download(halfway, files, filepath.Join(dir, "big.bin"), kept, func(string, int64) { stop() }); !errors.Is(err, context.Canceled) {
+	if err := Download(halfway, files, remote(filepath.Join(dir, "big.bin")), kept, func(string, int64) { stop() }); !errors.Is(err, context.Canceled) {
 		t.Errorf("download over a file stopped halfway: %v", err)
 	}
 
 	halfway, stop = context.WithCancel(ctx)
 
-	if err := Upload(halfway, files, filepath.Join(dir, "big.bin"), filepath.Join(dir, "kept.bin"), func(string, int64) { stop() }); !errors.Is(err, context.Canceled) {
+	if err := Upload(halfway, files, filepath.Join(dir, "big.bin"), remote(filepath.Join(dir, "kept.bin")), func(string, int64) { stop() }); !errors.Is(err, context.Canceled) {
 		t.Errorf("upload over a file stopped halfway: %v", err)
 	}
 
@@ -1454,11 +1463,11 @@ func TestFiles(t *testing.T) {
 		t.Errorf("partial upload left %v", left)
 	}
 
-	if err := Download(ctx, files, filepath.Join(dir, "big.bin"), kept, nil); err != nil {
+	if err := Download(ctx, files, remote(filepath.Join(dir, "big.bin")), kept, nil); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := Upload(ctx, files, filepath.Join(dir, "big.bin"), filepath.Join(dir, "kept.bin"), nil); err != nil {
+	if err := Upload(ctx, files, filepath.Join(dir, "big.bin"), remote(filepath.Join(dir, "kept.bin")), nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1474,13 +1483,13 @@ func TestFiles(t *testing.T) {
 	os.Symlink(".", filepath.Join(looped, "self"))
 	os.Symlink("real.txt", filepath.Join(looped, "link.txt"))
 
-	if n, err := RemoteSize(ctx, files, looped); err != nil || n != 8 {
+	if n, err := RemoteSize(ctx, files, remote(looped)); err != nil || n != 8 {
 		t.Errorf("size of a folder with a loop: %d, %v", n, err)
 	}
 
 	got := filepath.Join(t.TempDir(), "looped")
 
-	if err := Download(ctx, files, looped, got, nil); err != nil {
+	if err := Download(ctx, files, remote(looped), got, nil); err != nil {
 		t.Fatal(err)
 	}
 

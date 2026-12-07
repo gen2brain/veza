@@ -70,8 +70,8 @@ func TestLookup(t *testing.T) {
 		t.Errorf("bastion: %v", b.values)
 	}
 
-	if got := b.All("identityfile"); len(got) != 3 || c.Expand(got[0], b) != "/home/me/.ssh/bastion_key" ||
-		c.Expand(got[1], b) != "/home/me/.ssh/second key" || c.Expand(got[2], b) != "/home/me/.ssh/id_jump@bastion.example.com:2222" {
+	if got := b.All("identityfile"); len(got) != 3 || c.Expand(got[0], b) != filepath.FromSlash("/home/me/.ssh/bastion_key") ||
+		c.Expand(got[1], b) != filepath.FromSlash("/home/me/.ssh/second key") || c.Expand(got[2], b) != filepath.FromSlash("/home/me/.ssh/id_jump@bastion.example.com:2222") {
 		t.Errorf("bastion keys: %v", got)
 	}
 
@@ -314,7 +314,7 @@ func TestExpandTokens(t *testing.T) {
 		t.Errorf("unset variable: %q", got)
 	}
 
-	if got := c.Expand("~/x %z ${unclosed", o); got != "/home/me/x %z ${unclosed" {
+	if got := c.Expand("~/x %z ${unclosed", o); got != filepath.FromSlash("/home/me/x %z ${unclosed") {
 		t.Errorf("unknown token and unclosed variable: %q", got)
 	}
 }

@@ -117,7 +117,7 @@ func TestCreateAndName(t *testing.T) {
 	data, _ := os.ReadFile(path)
 	info, _ := os.Stat(path)
 
-	if string(data) != "first\nsecond" || info.Mode().Perm() != 0o600 {
+	if string(data) != "first\nsecond" || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Errorf("file: %q, mode %v", data, info.Mode())
 	}
 }
