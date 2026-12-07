@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
-	"unsafe"
 
 	"github.com/gen2brain/iup-go/iup"
 
@@ -214,9 +213,7 @@ func openShell(title, command string, n *store.Node) {
 	}))
 	s.typeIn = func(data []byte) {
 		if len(data) > 0 {
-			term.SetAttribute("INPUTDATASIZE", len(data))
-			term.SetAttribute("INPUTDATA", uintptr(unsafe.Pointer(&data[0])))
-			runtime.KeepAlive(data)
+			iup.SetBytes(term, "INPUTDATA", data)
 		}
 	}
 

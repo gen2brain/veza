@@ -7,11 +7,9 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
-	"unsafe"
 
 	"github.com/gen2brain/iup-go/iup"
 
@@ -625,9 +623,7 @@ func (t *streamTab) flush() {
 		return
 	}
 
-	t.term.SetAttribute("WRITEDATASIZE", len(data))
-	t.term.SetAttribute("WRITEDATA", uintptr(unsafe.Pointer(&data[0])))
-	runtime.KeepAlive(data)
+	iup.SetBytes(t.term, "WRITEDATA", data)
 }
 
 func (t *streamTab) stop() {
