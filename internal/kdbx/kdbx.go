@@ -44,13 +44,22 @@ func Open(path, password, keyFile string) (*DB, error) {
 		return nil, err
 	}
 
-	var credentials *gokeepasslib.DBCredentials
+	var (
+		credentials *gokeepasslib.DBCredentials
+		key         []byte
+	)
+
+	if keyFile != "" {
+		if key, err = os.ReadFile(keyFile); err != nil {
+			return nil, fmt.Errorf("kdbx: key file: %w", err)
+		}
+	}
 
 	switch {
 	case keyFile != "" && password != "":
-		credentials, err = gokeepasslib.NewPasswordAndKeyCredentials(password, keyFile)
+		credentials, err = gokeepasslib.NewPasswordAndKeyDataCredentials(password, key)
 	case keyFile != "":
-		credentials, err = gokeepasslib.NewKeyCredentials(keyFile)
+		credentials, err = gokeepasslib.NewKeyDataCredentials(key)
 	default:
 		credentials = gokeepasslib.NewPasswordCredentials(password)
 	}

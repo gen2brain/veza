@@ -144,7 +144,7 @@ func TestRecycleBinAndKeyFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	keyOnly, err := gokeepasslib.NewKeyCredentials(keyFile)
+	keyOnly, err := gokeepasslib.NewKeyDataCredentials(bytes.Repeat([]byte("k"), 64))
 	if err != nil {
 		t.Fatal(err)
 	}
