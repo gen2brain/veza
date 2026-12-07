@@ -3,15 +3,15 @@
 package proc
 
 import (
+	"context"
 	"os/exec"
 	"syscall"
 	"time"
 )
 
-const (
-	shell = "/bin/sh"
-	flag  = "-c"
-)
+func shellCommand(ctx context.Context, command string) *exec.Cmd {
+	return exec.CommandContext(ctx, "/bin/sh", "-c", command)
+}
 
 func group(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
